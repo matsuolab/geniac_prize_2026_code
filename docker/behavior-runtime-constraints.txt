@@ -1,0 +1,33 @@
+# Validated with the simulator's NumPy 1.26; newer Arrow wheels require NumPy 2.
+pyarrow==25.0.1
+datasets==4.8.5
+# Keep pre-commit's tools compatible with Isaac Sim's filelock and LeRobot's packaging.
+virtualenv==20.26.6
+filelock==3.13.1
+# Conda can also replace the YAML version required by Isaac Sim.
+pyyaml==6.0.2
+# Keep the SDK's supported versions instead of upgrading its transitive tools.
+click==8.1.7
+psutil==5.9.8
+requests==2.32.3
+coverage==7.4.4
+pytest-cov==5.0.0
+cryptography==44.0.0
+cffi==1.17.1
+pillow==11.3.0
+pyparsing==3.0.9
+tornado==6.5.1
+# Explicitly recorded compatibility corrections to the SDK's stale exact pins.
+packaging==25.0
+websockets==15.0.1
+typing-extensions==4.16.0
+# Upstream also installs development/asset tooling; resolve it against the SDK pins.
+ipython<9
+ipykernel<7
+pydot<4
+asyncssh<2.23
+gto<1.10
+mkdocs-material<9.8
+google-api-core<2.45
+celery<5.7
+pygit2<1.21

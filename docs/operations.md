@@ -460,6 +460,8 @@ docker volume ls | grep behavior                                  # ボリュー
 ```
 
 `capx/` を変えたら `docker compose build env-behavior` をやり直します。
+BEHAVIOR 本体と lerobot（`436812bd8ee39b768c645c248c91f1330834e687`）はビルド時に固定しています。
+SDK の依存宣言には互換性修正を適用し、ローカル版番号と修正記録をイメージ内に残します。SDK の実行コード・バイナリは変更しません。
 
 **ssh**: worker は計算ノードから `ssh -o BatchMode=yes <behavior-host>` で接続し、パックを rsync で
 送ります。パスフレーズの無い鍵を計算ノードから使える `~/.ssh/config` に書き、確かめます。

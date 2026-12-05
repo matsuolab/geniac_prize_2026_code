@@ -86,14 +86,16 @@ services:
               count: all
               capabilities: [gpu]
 
-  # Upstream BEHAVIOR-1K's own image at a pinned commit: OmniGibson 3.9.2 + Isaac
+  # Upstream BEHAVIOR-1K at a pinned commit: OmniGibson 3.9.2 + Isaac
   # Sim 5.1.0, the first stack that runs on Blackwell (sm_120). env-behavior builds
   # on top of it; `scale: 0` keeps `up` from ever starting it.
   behavior-base:
     scale: 0
     build:
-      context: https://github.com/StanfordVL/BEHAVIOR-1K.git#${CAPX_BEHAVIOR_COMMIT:-b1979916ec1549b10a4e65e630bc6504a9af1b00}
-      dockerfile: docker/Dockerfile
+      context: .
+      dockerfile: docker/Dockerfile.behavior-base
+      additional_contexts:
+        behavior-src: https://github.com/StanfordVL/BEHAVIOR-1K.git#${CAPX_BEHAVIOR_COMMIT:-b1979916ec1549b10a4e65e630bc6504a9af1b00}
     image: capx-behavior-base:3.9.2
 
   env-behavior:

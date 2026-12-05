@@ -1,0 +1,12 @@
+# Keep the simulator's Python 3.11 / CUDA 12.8 stack through every pip install.
+torch==2.7.0+cu128
+torchvision==0.22.0+cu128
+torchaudio==2.7.0+cu128
+torchcodec==0.5+cu128
+numpy==1.26.0
+opencv-python==4.11.0.86
+opencv-python-headless==4.11.0.86
+setuptools==80.10.2
+# Isaac Sim installs 23.0; the later packages must not move this past LeRobot's cap.
+packaging<26
+huggingface-hub<2

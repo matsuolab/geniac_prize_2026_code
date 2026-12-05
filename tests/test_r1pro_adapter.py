@@ -4,12 +4,14 @@ control cycle advances the BEHAVIOR sim exactly once."""
 from __future__ import annotations
 
 import sys
+import io
 import threading
 import types
 from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 import pytest
+from PIL import Image
 from test_r1pro_low_level import _env, r1pro_b1k  # noqa: F401  — fakes of OmniGibson
 
 from capx.gateway import EnforcementMode, Gateway
@@ -87,6 +89,43 @@ def test_a_cycle_checks_success_right_after_its_step(monkeypatch: pytest.MonkeyP
     assert base.calls == ["step", "task_completed"]
     assert len(set(base.threads)) == 1
     assert base.threads[0] != threading.get_ident()
+
+
+class RecordingCamera:
+    def __init__(self, value: int) -> None:
+        self.rgb = np.full((32, 64, 4), value, dtype=np.uint8)
+
+    def get_obs(self):
+        return {"rgb": self.rgb}, {}
+
+
+def test_recording_keeps_the_external_camera_when_present():
+    camera = RecordingCamera(42)
+    base = types.SimpleNamespace(env=types.SimpleNamespace(external_sensors={"external_camera": camera}))
+    frame = R1ProLowLevelEnv(base)._render_frame()
+    np.testing.assert_array_equal(frame, camera.rgb[..., :3])
+
+
+@pytest.mark.parametrize("external", [None, {}, {"another_camera": RecordingCamera(9)}])
+def test_recording_without_a_scene_camera_captures_the_ego_view(external, monkeypatch):
+    monkeypatch.setitem(sys.modules, "torch", types.SimpleNamespace(as_tensor=lambda x: x))
+    monkeypatch.setitem(sys.modules, "omnigibson", types.SimpleNamespace(sim=types.SimpleNamespace(current_time=1.0)))
+    camera = RecordingCamera(137)
+    base = ThreadRecordingBase()
+    base.env = types.SimpleNamespace(external_sensors=external)
+    base.robot = types.SimpleNamespace(sensors={
+        "robot_generated:left_realsense_link:Camera:0": RecordingCamera(9),
+        "robot_generated:zed_link:Camera:0": camera,
+    })
+    env = R1ProLowLevelEnv(base)
+    env.start_recording(fps=5)
+    env.apply_raw_action(R1ProRawAction(action=np.zeros(25)))
+    frames = env.stop_recording()
+    assert len(frames) == 1
+    with Image.open(io.BytesIO(frames[0])) as frame:
+        assert frame.mode == "RGB" and frame.size == (64, 32)
+        assert abs(np.asarray(frame).mean() - 137) < 1
+    assert base.calls == ["step", "task_completed"]
 
 
 # --- the real BEHAVIOR env under the adapter -----------------------------------

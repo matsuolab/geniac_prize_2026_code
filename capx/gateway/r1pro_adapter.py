@@ -158,7 +158,18 @@ class R1ProLowLevelEnv(SimAdapter):
     def _render_frame(self) -> np.ndarray:
         from PIL import Image
 
-        sensor = self._base.env.external_sensors["external_camera"]
+        external = self._base.env.external_sensors or {}
+        sensor = external.get("external_camera")
+        if sensor is None:
+            # Packs may omit the scene camera. Record the existing ego sensor
+            # without adding a camera or changing the task's observation setup.
+            suffix = _CAMERA_SENSOR_SUFFIX["ego"]
+            sensor = next(
+                (sensor for name, sensor in self._base.robot.sensors.items() if name.endswith(suffix)),
+                None,
+            )
+            if sensor is None:
+                raise RuntimeError("Recording requires an external_camera or an ego camera")
         rgb = _to_numpy(sensor.get_obs()[0]["rgb"])[..., :3].astype(np.uint8)
         image = Image.fromarray(rgb)
         image.thumbnail((RECORDING_SIZE, RECORDING_SIZE))

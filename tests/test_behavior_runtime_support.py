@@ -102,6 +102,41 @@ def test_native_reward_does_not_enumerate_legacy_demo_groundings(r1pro_b1k):
         assert env.compute_reward() == 1.0
 
 
+@pytest.mark.parametrize("task_id,activity,goal_words", [
+    ("turning_on_radio", "turning_on_radio", ("switch on", "radio")),
+    ("picking_up_trash", "picking_up_trash", ("all three", "cans", "inside", "trash can")),
+])
+def test_public_instructions_describe_native_goal_instead_of_pickup(
+    r1pro_b1k, task_id, activity, goal_words,
+):
+    import yaml
+    from test_r1pro_low_level import _env
+
+    root = Path(__file__).resolve().parents[1]
+    pack = yaml.safe_load((root / "taskpacks/original/pack.yaml").read_text())
+    assert all(task["task_id"] != "picking_up_radio" for task in pack["tasks"])
+    task = next(task for task in pack["tasks"] if task["task_id"] == task_id)
+    cfg = task.get("env_kwargs", {}).get("controller_cfg", "r1pro_primitives.yaml")
+    controller = yaml.safe_load((root / "capx/envs/simulators/configs" / cfg).read_text())
+    assert controller["task"]["activity_name"] == activity
+    instruction = task["instruction"].lower()
+    assert all(word in instruction for word in goal_words)
+    assert "pick up" not in instruction
+
+    env = _env(r1pro_b1k, activity)
+    env.pick_up_radio_reward = Mock(return_value=1.0)
+    env.pick_up_trash_reward = Mock(return_value=1.0)
+    env.step(np.zeros(3))
+    assert not env.task_completed()
+    assert env.compute_reward() == 0.0
+    env.env.next_success = True
+    env.step(np.zeros(3))
+    assert env.task_completed()
+    assert env.compute_reward() == 1.0
+    env.pick_up_radio_reward.assert_not_called()
+    env.pick_up_trash_reward.assert_not_called()
+
+
 def test_close_releases_playing_global_scene_and_is_idempotent(r1pro_b1k):
     from test_r1pro_low_level import _env
     env = _env(r1pro_b1k)

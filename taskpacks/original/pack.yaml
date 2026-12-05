@@ -1877,7 +1877,7 @@ tasks:
 - task_id: picking_up_trash
   embodiment: r1pro
   simulator: behavior
-  instruction: Find the can of soda on the floor and pick it up.
+  instruction: Put all three soda cans inside the trash can (ashcan).
   camera_names:
   - ego
   - left_wrist
@@ -1888,10 +1888,10 @@ tasks:
     mode: fixed
     seeds:
     - 0
-- task_id: picking_up_radio
+- task_id: turning_on_radio
   embodiment: r1pro
   simulator: behavior
-  instruction: Pick up the red radio on the table.
+  instruction: Switch on the red radio on the table.
   camera_names:
   - ego
   - left_wrist
