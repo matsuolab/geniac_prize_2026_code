@@ -246,6 +246,15 @@ class _FramedTransport:
         try:
             send_framed(sock, {"method": method, "payload": payload})
             reply = recv_framed(sock)
+        except (TypeError, ValueError):
+            # A request that cannot be encoded is refused before a byte is sent, and a
+            # MalformedFrameError comes after the whole reply was read: still in step.
+            raise
+        except BaseException:
+            # A timeout or interrupt mid-call, or a lost peer, may leave a reply unread
+            # that the next call would take for its own; that call reconnects instead.
+            self.close()
+            raise
         finally:
             if method == "close":
                 self.close()  # the gateway ends the connection after close

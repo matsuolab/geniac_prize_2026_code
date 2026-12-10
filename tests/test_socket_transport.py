@@ -191,3 +191,53 @@ def test_frame_size_is_capped_both_directions() -> None:
     finally:
         a.close()
         b.close()
+
+
+class _Interrupted(BaseException):
+    """Like the trial timeout, which can land while a call waits for its reply."""
+
+
+def test_a_call_cut_off_before_its_reply_does_not_leave_the_next_call_out_of_step(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The unread reply used to stay on the connection, and the next call read it as
+    its own."""
+    import capx.protocol.framing as framing
+
+    server = serve()
+    transport = UnixTransport(server.path)
+    client = EnvClient(transport)
+    real_recv = framing.recv_framed
+    try:
+        episode = client.reset("t").episode_id
+
+        def cut_off(sock, **kwargs):
+            raise _Interrupted
+
+        monkeypatch.setattr(framing, "recv_framed", cut_off)
+        with pytest.raises(_Interrupted):
+            client.get_observation(episode)
+        assert not transport.connected
+        monkeypatch.setattr(framing, "recv_framed", real_recv)
+
+        reset = client.reset("t")
+        assert isinstance(reset.obs, FullObs)
+        assert reset.episode_id != episode
+    finally:
+        client.close()
+        server.close()
+
+
+def test_a_request_that_cannot_be_encoded_keeps_the_connection() -> None:
+    server = serve()
+    transport = UnixTransport(server.path)
+    client = EnvClient(transport)
+    try:
+        episode = client.reset("t").episode_id
+        with pytest.raises(TypeError):
+            transport.call("get_observation", {"episode_id": object()})
+        assert transport.connected
+        assert CAMERA in client.get_observation(episode).cameras
+    finally:
+        client.close()
+        server.close()

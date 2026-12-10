@@ -89,6 +89,7 @@ class GatewayShimBase:
         self._episode_over = False
         self._voided = False
         self._disconnected = False
+        self._reset_failed = False
         self._latest_full_obs: FullObs | None = None
         self._latest_proprio_obs: ProprioObs | None = None
         self._full_obs_fresh = False
@@ -118,6 +119,12 @@ class GatewayShimBase:
         return self._disconnected
 
     @property
+    def reset_failed(self) -> bool:
+        """The last ``reset`` raised without a gateway verdict: its reply never came or
+        could not be read."""
+        return self._reset_failed
+
+    @property
     def _sim_step_count(self) -> int:
         return int(self._episode_over)
 
@@ -144,7 +151,14 @@ class GatewayShimBase:
         self._episode_over = False
         self._voided = False
         self._disconnected = False
-        result = self._client.reset(self._task_id)
+        self._reset_failed = False
+        try:
+            result = self._client.reset(self._task_id)
+        except GatewayError:
+            raise
+        except BaseException:
+            self._reset_failed = True
+            raise
         self._episode_id = result.episode_id
         self._last_instruction = result.instruction
         self._latest_full_obs = result.obs
