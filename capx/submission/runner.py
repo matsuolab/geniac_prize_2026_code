@@ -5,7 +5,8 @@ on its own gateway connection, pull (task, trial) items off one shared worklist 
 run them through ``capx.envs.trial._run_single_trial`` directly, never through
 ``capx.envs.runner``'s retry wrapper, so a reset error does not silently spend
 another official trial. A trial the gateway voids is refunded, so it goes back on the
-worklist; a lane whose connection fails puts its trial back and stops.
+worklist; a lane whose connection fails puts its trial back and reconnects, unless
+its connection has not yet run a trial since it was opened.
 """
 
 from __future__ import annotations
@@ -309,13 +310,15 @@ def _run_lane(
 
     The lane keeps only the env of the task it is on: an env's shim buffers video and
     observations, so keeping every task's env would grow with the pack.
+
+    A lost connection, or a reset that fails without a gateway verdict, gets a new
+    connection: the agent's code can reach the client and leave it out of step. Only
+    a connection that has run a trial is replaced, so a lane the gateway keeps
+    refusing retires instead of failing every trial on the worklist.
     """
-    try:
-        # The gateway refuses a connection past its lane cap on the first call.
-        client.manifest()
-    except (OSError, RuntimeError) as exc:
-        print(f"[runner] lane {lane} could not claim a gateway lane ({exc}); running without it")
+    if not _claim_lane(lane, client):
         return False
+    proven = False
     shim: GatewayShimBase | None = None
     env: GatewayCodeExecEnv | None = None
     env_task: str | None = None
@@ -360,6 +363,10 @@ def _run_lane(
                 # end the run.
                 traceback.print_exc()
                 print(f"[runner] {label} raised; moving on")
+                if shim.reset_failed:
+                    if not _replace_connection(lane, client, pending, proven):
+                        return False
+                    proven = False
                 continue
             if summary is not None:
                 print(
@@ -374,12 +381,38 @@ def _run_lane(
                 else:
                     print(f"[runner] {label}: {name} {work.retries + 1} times; giving up")
                 if outcome is _Outcome.DISCONNECTED:
-                    print(f"[runner] lane {lane} lost its gateway connection; retiring it")
-                    return False
-                continue
-            state.note(outcome, task_id)
+                    if not _replace_connection(lane, client, pending, proven):
+                        return False
+                    proven = False
+                    continue
+            proven = True
+            if outcome is not _Outcome.VOIDED:
+                state.note(outcome, task_id)
         finally:
             pending.settle(requeue)
+
+
+def _claim_lane(lane: int, client: EnvClient) -> bool:
+    try:
+        # The gateway refuses a connection past its lane cap on the first call.
+        client.manifest()
+    except (OSError, RuntimeError) as exc:
+        print(f"[runner] lane {lane} could not claim a gateway lane ({exc}); running without it")
+        return False
+    return True
+
+
+def _replace_connection(
+    lane: int, client: EnvClient, pending: Worklist[_Work, Simulator], proven: bool
+) -> bool:
+    """Close the lane's connection and open another; False if the lane should retire."""
+    _close_quietly(client)
+    pending.release(lane)
+    if not proven:
+        print(f"[runner] lane {lane}: its connection failed before running a trial; retiring it")
+        return False
+    print(f"[runner] lane {lane}: its gateway connection failed; reconnecting")
+    return _claim_lane(lane, client)
 
 
 def run_submission(cfg: SubmissionConfig) -> None:

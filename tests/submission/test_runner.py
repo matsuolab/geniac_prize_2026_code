@@ -889,6 +889,117 @@ def test_the_job_is_not_finished_when_every_lane_is_lost(
     assert not client.finished
 
 
+class _ReconnectingClient(FakeEnvClient):
+    """Counts the connections a lane opens: a call after ``close()`` opens a new one."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.connections = 1
+        self.closed = False
+
+    def manifest(self) -> list[dict[str, Any]]:
+        if self.closed:
+            self.closed = False
+            self.connections += 1
+        return super().manifest()
+
+
+class _OutOfStepClient(_ReconnectingClient):
+    """After ``break_after`` resets, every reset reads a reply meant for an earlier
+    call, as when an agent's code left one unread, until the lane reconnects."""
+
+    def __init__(self, break_after: int, *, heals: bool = True) -> None:
+        super().__init__()
+        self._break_after = break_after
+        self._heals = heals
+        self._resets = 0
+        self._out_of_step = False
+
+    def reset(self, task_id: str) -> Any:
+        self._resets += 1
+        if self._resets > self._break_after:
+            self._out_of_step = True
+        if self._out_of_step:
+            raise KeyError("episode_id")
+        return super().reset(task_id)
+
+    def close(self) -> None:
+        super().close()
+        if self._heals:
+            self._out_of_step = False
+            self._break_after = 10**9
+
+
+def test_a_lane_whose_connection_breaks_mid_run_reconnects(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """One trial whose connection the gateway cut used to retire its lane for good;
+    with one lane, the rest of the run was lost."""
+    client = _ReconnectingClient()
+    monkeypatch.setattr(runner_module, "build_env_clients", lambda cfg, lanes: [client])
+    _patch_no_op_servers(monkeypatch)
+    seen: list[int] = []
+    broken = False
+
+    def fake_run(env, trial, launch_args, config_dict, multi_turn_prompt):
+        nonlocal broken
+        env.reset()
+        if trial == 1 and not broken:
+            broken = True
+            env.low_level_env._disconnected = True
+            raise RuntimeError("lost the gateway connection: socket closed mid-frame")
+        seen.append(trial)
+        return _summary(trial)
+
+    monkeypatch.setattr(runner_module, "_run_single_trial", fake_run)
+    runner_module.run_submission(_one_task_config(tmp_path, 4))
+
+    assert sorted(seen) == [0, 1, 2, 3]
+    assert client.connections == 2
+    assert client.finished
+
+
+def test_a_lane_left_out_of_step_reconnects_instead_of_failing_every_trial(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A lane whose connection an agent's code left out of step used to fail every
+    later reset at once, and so emptied the worklist."""
+    client = _OutOfStepClient(break_after=1)
+    monkeypatch.setattr(runner_module, "build_env_clients", lambda cfg, lanes: [client])
+    _patch_no_op_servers(monkeypatch)
+    seen: list[int] = []
+
+    def fake_run(env, trial, launch_args, config_dict, multi_turn_prompt):
+        env.reset()
+        seen.append(trial)
+        return _summary(trial)
+
+    monkeypatch.setattr(runner_module, "_run_single_trial", fake_run)
+    runner_module.run_submission(_one_task_config(tmp_path, 5))
+
+    assert seen == [0, 2, 3, 4]  # only the trial that found it out of step is lost
+    assert client.connections == 2
+    assert client.finished
+
+
+def test_a_lane_that_fails_again_on_its_new_connection_retires(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    client = _OutOfStepClient(break_after=1, heals=False)
+    monkeypatch.setattr(runner_module, "build_env_clients", lambda cfg, lanes: [client])
+    _patch_no_op_servers(monkeypatch)
+
+    def fake_run(env, trial, launch_args, config_dict, multi_turn_prompt):
+        env.reset()
+        return _summary(trial)
+
+    monkeypatch.setattr(runner_module, "_run_single_trial", fake_run)
+    with pytest.raises(RuntimeError, match="3 trial"):
+        runner_module.run_submission(_one_task_config(tmp_path, 6))
+    assert client.connections == 2
+    assert not client.finished
+
+
 def _crash_mid_episode(client: FakeEnvClient, crashes: dict[int, int], limit: int):
     """A ``_run_single_trial`` whose motion hits an env_crash that the agent's code
     catches, for the first ``limit`` runs of each trial."""
@@ -1232,3 +1343,4 @@ def test_the_gateway_caps_the_lanes_the_config_asks_for() -> None:
 
 def test_a_lane_cap_above_the_config_leaves_it_alone() -> None:
     assert _overrides(CAPX_MAX_LANES="32").concurrency == 1
+
