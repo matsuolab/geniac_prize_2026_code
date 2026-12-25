@@ -1,6 +1,6 @@
 """Hand a run's trials to its lanes, keeping each simulator within its lane cap.
 
-The gateway caps how many lanes may run one simulator at once (PRELIM_RULEBOOK.md
+The gateway caps how many lanes may run one simulator at once (FINAL_RULEBOOK.md
 §4.4). A lane over the cap waits inside ``reset`` until a backend comes free, doing
 nothing meanwhile. So a lane is handed only a trial it can start: one of the simulator
 it already holds, or of a simulator under its cap. A lane holds its simulator's

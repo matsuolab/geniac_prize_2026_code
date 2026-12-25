@@ -192,9 +192,12 @@ class R1ProGatewayShim(GatewayShimBase):
         *,
         camera_names: list[str],
         step_chunk: int = STEP_CHUNK_DEFAULT,
+        gpu: int = 0,
         knobs: R1ProKnobs | None = None,
     ) -> None:
-        super().__init__(client, task_id, camera_names=camera_names, step_chunk=step_chunk)
+        super().__init__(
+            client, task_id, camera_names=camera_names, step_chunk=step_chunk, gpu=gpu
+        )
         self._knobs = knobs or R1ProKnobs()
 
         self._kinematics = R1ProKinematics()
