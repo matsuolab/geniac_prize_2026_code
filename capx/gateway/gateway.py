@@ -431,7 +431,7 @@ class GatewaySession:
 
     def _require(self, episode_id: str) -> _Active:
         if self._active is None or self._active.episode.episode_id != episode_id:
-            raise GatewayError(ErrorCode.CLIENT_TIMEOUT, f"unknown episode {episode_id!r}")
+            raise GatewayError(ErrorCode.UNKNOWN_EPISODE, f"unknown episode {episode_id!r}")
         return self._active
 
 

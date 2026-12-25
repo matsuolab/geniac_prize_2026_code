@@ -423,7 +423,7 @@ class FakeEnvClient:
     def _require(self, episode_id: str) -> _FakeModel:
         model = self._models.get(episode_id)
         if model is None:
-            raise GatewayError(ErrorCode.CLIENT_TIMEOUT, f"unknown episode {episode_id!r}")
+            raise GatewayError(ErrorCode.UNKNOWN_EPISODE, f"unknown episode {episode_id!r}")
         return model
 
 
