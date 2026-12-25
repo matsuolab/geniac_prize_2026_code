@@ -2,7 +2,13 @@ from __future__ import annotations
 
 import pytest
 
-from capx.evalqueue.config import QueueConfig, RemoteBackendConfig, SubsetConfig, load_queue_config
+from capx.evalqueue.config import (
+    QueueConfig,
+    RemoteBackendConfig,
+    SimulatorConfig,
+    SubsetConfig,
+    load_queue_config,
+)
 
 
 def test_a_config_file_sets_only_what_differs_from_the_defaults(tmp_path) -> None:
@@ -83,6 +89,13 @@ def test_a_subset_without_a_simulator_list_may_use_the_remote_one() -> None:
 def test_a_remote_simulator_no_subset_uses_does_not_limit_the_workers() -> None:
     config = QueueConfig.model_validate(_with_subset_on(["robosuite"], slurm={"workers": 2}))
     assert config.slurm.workers == 2
+
+
+def test_a_remote_simulator_runs_on_one_gpu() -> None:
+    with pytest.raises(ValueError, match="gpus must be 1"):
+        SimulatorConfig.model_validate({**REMOTE_SIMULATORS["behavior"], "gpus": 2})
+    local = SimulatorConfig.model_validate({**REMOTE_SIMULATORS["robosuite"], "gpus": 2})
+    assert local.gpus == 2
 
 
 def test_a_deadline_needs_a_timezone() -> None:

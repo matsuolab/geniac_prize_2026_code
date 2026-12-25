@@ -350,7 +350,7 @@ class FakeEnvClient:
     def manifest(self) -> list[dict[str, Any]]:
         return self.manifest_entries
 
-    def reset(self, task_id: str) -> ResetResult:
+    def reset(self, task_id: str, gpu: int = 0) -> ResetResult:
         self._maybe_fail()
         used = self._trials_used.get(task_id, 0)
         budget = self._trial_budget.get(task_id)

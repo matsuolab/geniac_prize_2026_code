@@ -43,9 +43,10 @@ _logger = logging.getLogger(__name__)
 
 
 class BackendAddress(NamedTuple):
-    """The Unix socket one env-backend process listens on."""
+    """The Unix socket one env-backend process listens on, and the GPU it runs on."""
 
     path: str
+    gpu: int = 0
 
     def __str__(self) -> str:
         return self.path
@@ -290,9 +291,11 @@ class RemoteEnvFactory:
     """Routes a task to a simulator backend by ``TaskSpec.simulator``.
 
     ``routes`` maps a simulator id to a pool of :class:`BackendAddress`, one backend
-    process each. A built env leases its backend until it is closed, so two live envs
-    never share a process; when a simulator's whole pool is leased, a build waits up
-    to ``lease_timeout_s`` for one to come back, then fails. A backend whose
+    process each. A simulator whose pool spans several GPUs builds on the one
+    :meth:`build_on` names, from the backends of that GPU. A built env leases its
+    backend until it is closed, so two live envs never share a process; when the
+    simulator's backends on that GPU are all leased, a build waits up to
+    ``lease_timeout_s`` for one to come back, then fails. A backend whose
     connection broke stays leased until it answers again (or is gone), because it
     may still be running the call the gateway gave up on.
 
@@ -319,6 +322,13 @@ class RemoteEnvFactory:
         idle_stop_s: dict[str, float] | None = None,
     ) -> None:
         self._routes = {sim: list(pool) for sim, pool in routes.items()}
+        for sim, pool in self._routes.items():
+            gpus = {address.gpu for address in pool}
+            if gpus != set(range(len(gpus))):
+                raise ValueError(
+                    f"the {sim!r} backends are on GPUs {sorted(gpus)}; "
+                    "they must be numbered from 0 with none left out"
+                )
         self._start_timeout_s = start_timeout_s
         self._call_timeout_s = call_timeout_s
         self._lease_timeout_s = lease_timeout_s
@@ -330,11 +340,17 @@ class RemoteEnvFactory:
         if self._idle_stop_s:
             threading.Thread(target=self._stop_idle_forever, name="idle-stop", daemon=True).start()
 
+    def gpu_count(self, simulator: str) -> int:
+        return 1 + max((address.gpu for address in self._routes.get(simulator, [])), default=0)
+
     def build(self, spec: TaskSpec) -> RemoteLowLevelEnv:
+        return self.build_on(spec, 0)
+
+    def build_on(self, spec: TaskSpec, gpu: int) -> RemoteLowLevelEnv:
         sim = spec.simulator
-        pool = self._routes.get(sim)
+        pool = [address for address in self._routes.get(sim, []) if address.gpu == gpu]
         if not pool:
-            raise KeyError(f"no backend route for simulator {sim!r}")
+            raise KeyError(f"no backend route for simulator {sim!r} on GPU {gpu}")
         address = self._take(sim, pool)
         try:
             if self._on_demand:
@@ -449,10 +465,11 @@ def parse_backend_routes(entries: list[str]) -> dict[str, list[BackendAddress]]:
 
     e.g. ``["robosuite=unix:/run/capx/robosuite.sock", "libero=unix:/run/capx/libero.sock"]``.
     Repeat a simulator to give it a backend pool, one process per lane.
+    ``"simulator:1=unix:/path"`` is a backend on GPU 1; without ``:<gpu>`` it is on GPU 0.
     """
     routes: dict[str, list[BackendAddress]] = {}
     for entry in entries:
-        sim, sep, addr = entry.partition("=")
+        target, sep, addr = entry.partition("=")
         addr = addr.strip()
         if not sep or not addr.startswith("unix:"):
             raise ValueError(
@@ -462,7 +479,10 @@ def parse_backend_routes(entries: list[str]) -> dict[str, list[BackendAddress]]:
         path = addr[len("unix:") :]
         if not path:
             raise ValueError(f"bad backend spec {entry!r}; 'unix:' needs a socket path")
-        routes.setdefault(sim.strip(), []).append(BackendAddress(path))
+        sim, colon, gpu = target.strip().partition(":")
+        if colon and not gpu.isdigit():
+            raise ValueError(f"bad backend spec {entry!r}; the GPU after ':' must be a number")
+        routes.setdefault(sim, []).append(BackendAddress(path, int(gpu) if colon else 0))
     return routes
 
 

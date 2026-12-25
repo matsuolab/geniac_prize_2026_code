@@ -196,13 +196,19 @@ class SimulatorConfig(BaseModel):
     remote: RemoteBackendConfig | None = None
     """Or a backend on another machine, reached over ssh."""
     max_lanes: int = Field(ge=1)
-    """Episodes of this simulator one submission may run at once, each in its own
-    backend process started when first needed."""
+    """Episodes of this simulator one submission may run at once on one GPU, each in
+    its own backend process started when first needed."""
+    gpus: int = Field(default=1, ge=1)
+    """GPUs of the worker job its backends may run on, from 0: a submission picks one
+    for each episode with ``reset``'s ``gpu``. With more than one, each backend is
+    pinned to its GPU. A ``remote`` simulator runs on one."""
 
     @model_validator(mode="after")
     def _one_way_to_run(self) -> SimulatorConfig:
         if (self.image is None) == (self.remote is None):
             raise ValueError("a simulator needs exactly one of image or remote")
+        if self.remote is not None and self.gpus != 1:
+            raise ValueError("a remote simulator runs on one GPU: gpus must be 1")
         return self
 
 

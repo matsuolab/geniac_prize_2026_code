@@ -775,7 +775,7 @@ class _RefusedClient(FakeEnvClient):
         self._refuse()
         return []
 
-    def reset(self, task_id: str) -> Any:
+    def reset(self, task_id: str, gpu: int = 0) -> Any:
         self._refuse()
 
 
@@ -915,7 +915,7 @@ class _OutOfStepClient(_ReconnectingClient):
         self._resets = 0
         self._out_of_step = False
 
-    def reset(self, task_id: str) -> Any:
+    def reset(self, task_id: str, gpu: int = 0) -> Any:
         self._resets += 1
         if self._resets > self._break_after:
             self._out_of_step = True
@@ -1060,7 +1060,7 @@ class _BudgetedClient(FakeEnvClient):
         super().__init__()
         self.budget = budget
 
-    def reset(self, task_id: str) -> Any:
+    def reset(self, task_id: str, gpu: int = 0) -> Any:
         with self.budget.lock:
             if self.budget.left == 0:
                 raise GatewayError(ErrorCode.TRIALS_EXHAUSTED, "no trials left")

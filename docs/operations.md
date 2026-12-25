@@ -100,7 +100,12 @@ sbatch -p <partition> --gres=gpu:1 scripts/evalq/verify-isolation.sbatch
 
 - バックエンドは必要になったときに起動します。gateway が `be/<sim>-<lane>.sock.want` を置くと
   runner がそのレーンのバックエンドを起動し、落ちたバックエンドは次に要求されたときに
-  起動し直します。同時に動くのは1シミュレータあたり最大 `max_lanes` 個です。
+  起動し直します。同時に動くのは1シミュレータ・1 GPU あたり最大 `max_lanes` 個です。
+- `gpus` が 2 以上のシミュレータは、GPU ごとにバックエンドを分けて起動します。提出物は `reset` の
+  `gpu` でエピソードごとに GPU を選び、gateway はその GPU のバックエンド（GPU 0 は
+  `be/<sim>-<lane>.sock`、GPU n は `be/<sim>-gpu<n>-<lane>.sock`）を使います。バックエンドには
+  `CUDA_VISIBLE_DEVICES` と `MUJOCO_EGL_DEVICE_ID` にその GPU の番号を渡します。worker の `slurm.gres` も
+  同じ数の GPU を取るようにします（`gpu:2` など）。
 - ラウンドのルール（`trial_time_s`、`n_trials`、`trial_steplimit`）は各タスクパックの
   `pack.yaml` の `limits` にあり、キューの設定には書きません。
 - ジョブ全体の時間は `trial_time_s` × その subset が選んだタスクの試行の総数です。
@@ -222,7 +227,7 @@ SAM3（約7GB、gated）、両腕のタスクで使う OWLv2 と SAM2.1 を使�
 | `teams` | 登録無し | `repo`、`ref`（`main`）、`path`（`teams/prelim`）。チームの登録を読む場所（§5） |
 | `subsets` | `original`（Robosuite と LIBERO） | `name`、`taskpack`、`simulators`（空ならパックの全タスク） |
 | `gateway_image` | `singularity/images/capx-gateway.sif` | |
-| `simulators` | robosuite・libero（各 `max_lanes: 32`） | `<id>: {image または remote, max_lanes}` |
+| `simulators` | robosuite・libero（各 `max_lanes: 32`） | `<id>: {image または remote, max_lanes, gpus}`（`gpus` は既定 1。`remote` は 1 だけ） |
 | `slurm` | | `partition`、`gres`（`gpu:1`）、`cpus_per_task`（32）、`mem`（512G）、`time_limit`、`job_name`、`workers`（2。`remote` のシミュレータを使う subset があるときは 1 だけ。§6） |
 | `leaderboard` | 公開しない | `repo`、`token_env`（`CAPX_HF_LEADERBOARD_TOKEN`）、`interval_s`（60、これ未満は不可）、`heartbeat_s`（1800）など（§5.1） |
 
