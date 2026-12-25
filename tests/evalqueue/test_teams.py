@@ -54,8 +54,11 @@ def test_teams_that_name_the_same_org_are_all_left_out() -> None:
     assert problems == ["org 'shared-org' is named by more than one team: alpha, beta"]
 
 
-def test_the_registrations_in_this_repository_are_valid() -> None:
-    files = {path.name: path.read_text() for path in (REPO_ROOT / "teams" / "prelim").glob("*.yaml")}
+@pytest.mark.parametrize("round_dir", ["prelim", "final"])
+def test_the_registrations_in_this_repository_are_valid(round_dir: str) -> None:
+    files = {
+        path.name: path.read_text() for path in (REPO_ROOT / "teams" / round_dir).glob("*.yaml")
+    }
     assert parse_registry(files)[1] == []
 
 
@@ -67,9 +70,9 @@ def _git(repo: Path, *args: str) -> None:
     )
 
 
-def _commit(repo: Path, files: dict[str, str]) -> None:
+def _commit(repo: Path, files: dict[str, str], round_dir: str = "final") -> None:
     for name, text in files.items():
-        path = repo / "teams" / "prelim" / name
+        path = repo / "teams" / round_dir / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text)
     _git(repo, "add", "-A")
@@ -99,6 +102,12 @@ def test_a_registration_on_another_branch_does_not_count(registry) -> None:
     repo, _, teams = registry
     _git(repo, "checkout", "-q", "-b", "pr")
     _commit(repo, {"beta.yaml": _file("beta")})
+    assert [t.team_id for t in teams.refresh()] == ["alpha"]
+
+
+def test_a_preliminary_registration_does_not_count(registry) -> None:
+    repo, _, teams = registry
+    _commit(repo, {"beta.yaml": _file("beta")}, round_dir="prelim")
     assert [t.team_id for t in teams.refresh()] == ["alpha"]
 
 

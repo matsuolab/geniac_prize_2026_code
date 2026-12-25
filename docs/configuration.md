@@ -100,7 +100,7 @@ CaP-X は、OpenAI 互換の `/chat/completions` エンドポイントを公開�
 OpenRouter では、1 つの API キーで Gemini、GPT、Claude、DeepSeek、Qwen などのモデルを利用できます。
 なお、 OpenRouter では無料モデルを使用できますが、単位時間あたりに送れるリクエストが限られています。たくさんのリクエストを送る必要のある Cap-X での評価には向いていません。
 
-> **コンペでの注意:** コンペで使えるモデルは、[ルールブック §7](../PRELIM_RULEBOOK.md#7-使えるモデル) の条件を満たすものだけです。GPT・Claude・Gemini などのクローズドモデルは、評価にもデータ生成にも使えません（§7.1）。この例のモデルは元の CaP-X のものです。
+> **コンペでの注意:** コンペで使えるモデルは、[ルールブック §7](../FINAL_RULEBOOK.md#7-使えるモデル) の条件を満たすものだけです。GPT・Claude・Gemini などのクローズドモデルは、評価にもデータ生成にも使えません（§7.1）。この例のモデルは元の CaP-X のものです。
 
 1. [openrouter.ai/keys](https://openrouter.ai/keys) で API キーを取得します。
 2. プロジェクトルートのファイルに保存します。

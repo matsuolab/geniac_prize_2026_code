@@ -1,7 +1,7 @@
 """The registered teams.
 
-A team registers by a pull request that adds ``teams/prelim/<team_id>.yaml`` to this
-repository (PRELIM_RULEBOOK.md §6.1)::
+A team registers by a pull request that adds ``teams/final/<team_id>.yaml`` to this
+repository (FINAL_RULEBOOK.md §6.1)::
 
     team_id: team-alpha
     repo: team-alpha-org/capx-submission

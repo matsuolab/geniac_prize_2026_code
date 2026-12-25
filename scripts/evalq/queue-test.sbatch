@@ -11,7 +11,7 @@
 # CAPX_EVALQ_PYTHON  interpreter with the queue's dependencies (the venv, not the system python3)
 # CAPX_QT_CONFIG     queue config for the watcher and worker
 #SBATCH --job-name=auto-eval-pipeline-watcher-test
-#SBATCH --gres=gpu:1
+#SBATCH --gres=gpu:2
 #SBATCH --cpus-per-task=12
 #SBATCH --mem=512G
 #SBATCH --time=3-00:00:00

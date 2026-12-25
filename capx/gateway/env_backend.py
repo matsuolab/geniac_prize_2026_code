@@ -180,7 +180,7 @@ BACKEND_START_TIMEOUT_S = 120.0
 BACKEND_CALL_TIMEOUT_S = 1800.0
 
 # How long a build waits for a free backend of its simulator when every one is
-# leased (PRELIM_RULEBOOK.md §4.4); past it the reset fails as env_crash.
+# leased (FINAL_RULEBOOK.md §4.4); past it the reset fails as env_crash.
 LEASE_TIMEOUT_S = 1800.0
 
 

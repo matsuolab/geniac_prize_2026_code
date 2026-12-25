@@ -1208,9 +1208,11 @@ def remote_setup(setup):
     config, store, job, monkeypatch = setup
     config.simulators = {
         "robosuite": SimulatorConfig(
-            remote=RemoteBackendConfig(
-                host="simbox", volumes=["assets:/data"], socket_dir="/tmp/capx-remote"
-            ),
+            remote=[
+                RemoteBackendConfig(
+                    host="simbox", volumes=["assets:/data"], socket_dir="/tmp/capx-remote"
+                )
+            ],
             max_lanes=1,
         )
     }
@@ -1341,7 +1343,7 @@ def test_a_remote_container_and_its_directory_carry_its_gpu(remote_setup) -> Non
     """The leftover cleanup goes by GPU: another GPU of the host may be running
     another evaluation."""
     config, store, job, monkeypatch, spawn = remote_setup
-    config.simulators["robosuite"].remote.gpu = "1"
+    config.simulators["robosuite"].remote[0].gpu = "1"
     monkeypatch.setattr(runner_module, "_ssh", FakeSsh())
 
     leased(config, store).run(job, "run1")
@@ -1533,6 +1535,28 @@ def test_a_stop_while_the_host_is_asked_is_a_stop(remote_setup, answer) -> None:
     assert not isinstance(stopped.value, LeaseLost)
 
 
+def test_remote_lanes_are_spread_over_the_hosts(remote_setup) -> None:
+    config, store, job, monkeypatch, spawn = remote_setup
+    first = config.simulators["robosuite"].remote[0]
+    config.simulators["robosuite"].remote = [first, first.model_copy(update={"host": "simbox2"})]
+    config.simulators["robosuite"].max_lanes = 2
+    spawn._lanes = {"robosuite": 2}
+    ssh = FakeSsh()
+    monkeypatch.setattr(runner_module, "_ssh", ssh)
+    runner = leased(config, store)
+    assert {key[0] for key in runner._leases} == {"simbox", "simbox2"}
+
+    runner.run(job, "run1")
+
+    assert {host for host, _, _ in spawn.copies} == {"simbox", "simbox2"}
+    for lane, host in ((0, "simbox"), (1, "simbox2")):
+        assert spawn.commands[f"env-robosuite-{lane}"][-2] == host
+        assert spawn.commands[f"forward-robosuite-{lane}"][-1] == host
+    swept = {host for host, command in ssh.calls if "ids=$(" in command}
+    removed = {host for host, command in ssh.calls if command.startswith("rm -rf /tmp/capx-remote/")}
+    assert swept == removed == {"simbox", "simbox2"}
+
+
 def test_no_remote_backend_starts_without_a_live_lease(remote_setup, tmp_path) -> None:
     config, store, job, monkeypatch, spawn = remote_setup
     monkeypatch.setattr(runner_module, "_ssh", FakeSsh())
@@ -1575,7 +1599,7 @@ def test_remote_socket_paths_are_checked_for_the_last_lane_before_the_run(
     """The kernel refuses a socket path over 107 bytes. Found only when the lane
     starts, it would void that lane's episodes while the job clock runs."""
     config, store, job, monkeypatch, spawn = remote_setup
-    remote = config.simulators["robosuite"].remote
+    [remote] = config.simulators["robosuite"].remote
     config.simulators["robosuite"].max_lanes = 11
     # <socket_dir>/capx-<8 random>-gpu-0/robosuite-10.sock
     fixed = len("/capx-12345678-gpu-0") + len("/robosuite-10.sock")

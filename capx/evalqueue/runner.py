@@ -532,10 +532,13 @@ class EvalRunner:
         self._leases.clear()
 
     def _remote_gpus(self) -> list[GpuKey]:
-        remotes = (
-            self._config.simulators[name].remote for name in self._config.remote_simulators()
+        return sorted(
+            {
+                _gpu_key(remote)
+                for name in self._config.remote_simulators()
+                for remote in self._config.simulators[name].remote
+            }
         )
-        return sorted({_gpu_key(remote) for remote in remotes if remote is not None})
 
     def _lose_lease(self, why: str) -> None:
         """From the lease's watcher thread: the run stops at its next check, about once
@@ -803,7 +806,7 @@ class EvalRunner:
             "CAPX_BACKENDS_ON_DEMAND": "1",
             "CAPX_BACKEND_START_TIMEOUT_S": str(config.limits.backend_startup_s),
         }
-        idle_stop = [s for s in simulators if config.simulators[s].remote is None]
+        idle_stop = [s for s in simulators if not config.simulators[s].remote]
         if config.limits.backend_idle_stop_s is not None and idle_stop:
             env["CAPX_BACKEND_IDLE_STOP_S"] = str(config.limits.backend_idle_stop_s)
             env["CAPX_BACKEND_IDLE_STOP_SIMS"] = ",".join(idle_stop)
@@ -1047,12 +1050,11 @@ class _Backends:
         self._layout = layout
         self._leases = leases
         self._backend_dir = layout.socket_root / "be"
-        self._remotes: dict[str, tuple[RemoteBackendConfig, str]] = {}
-        for simulator in simulators:
-            remote = config.simulators[simulator].remote
-            if remote is not None:
-                remote_dir = f"{remote.socket_dir}/{layout.socket_root.name}-gpu-{remote.gpu}"
-                self._remotes[simulator] = (remote, remote_dir)
+        self._remotes = {
+            simulator: config.simulators[simulator].remote
+            for simulator in simulators
+            if config.simulators[simulator].remote
+        }
         self._procs: list[_Proc] = []
         self._requested: set[str] = set()
         self._running: dict[str, list[_Proc]] = {}
@@ -1070,18 +1072,27 @@ class _Backends:
         self._pool = ThreadPoolExecutor(max_workers=lanes, thread_name_prefix="backend")
 
     def _remote_dirs(self) -> set[tuple[str, str]]:
-        return {(remote.host, remote_dir) for remote, remote_dir in self._remotes.values()}
+        return {
+            (remote.host, self._remote_dir(remote))
+            for remotes in self._remotes.values()
+            for remote in remotes
+        }
+
+    def _remote_dir(self, remote: RemoteBackendConfig) -> str:
+        return f"{remote.socket_dir}/{self._layout.socket_root.name}-gpu-{remote.gpu}"
 
     def prepare_remote_hosts(self) -> None:
         """Before the job clock can start, so neither a socket path the kernel would
         refuse nor a killed worker's containers cost the team its time."""
         for simulator in self._remotes:
-            last_lane = self._config.simulators[simulator].max_lanes - 1
             try:
-                check_unix_path(self._remote_sock(simulator, last_lane))
+                for lane in range(self._config.simulators[simulator].max_lanes):
+                    check_unix_path(self._remote_sock(simulator, lane))
             except ValueError as exc:
                 raise SubsetFailed(f"{simulator} backends: {exc}") from None
-        for key in sorted({_gpu_key(remote) for remote, _ in self._remotes.values()}):
+        for key in sorted(
+            {_gpu_key(remote) for remotes in self._remotes.values() for remote in remotes}
+        ):
             _remove_leftovers(self._check_lease(key))
 
     def _check_lease(self, key: GpuKey) -> RemoteGpuLease:
@@ -1228,11 +1239,13 @@ class _Backends:
         )
 
     def _remote_sock(self, simulator: str, lane: int) -> str:
-        return f"{self._remotes[simulator][1]}/{simulator}-{lane}.sock"
+        remote = self._config.simulators[simulator].remote_for(lane)
+        return f"{self._remote_dir(remote)}/{simulator}-{lane}.sock"
 
     def _start_remote(self, simulator: str, lane: int, mine: list[_Proc]) -> None:
         """Start the backend in Docker on the remote host and forward its socket."""
-        remote, remote_dir = self._remotes[simulator]
+        remote = self._config.simulators[simulator].remote_for(lane)
+        remote_dir = self._remote_dir(remote)
         lease = self._check_lease(_gpu_key(remote))
         name = f"{simulator}-{lane}"
         remote_sock = self._remote_sock(simulator, lane)

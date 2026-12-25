@@ -6,7 +6,7 @@ a runtime-generated robot prim name, e.g. ``robot_wjqjxx``) onto the ``ObsFilter
 contract: stable camera aliases, RGB without alpha, and end-effector / camera poses
 in the robot base frame. The base itself is not hidden: the first six entries of
 ``robot_joint_pos`` are the base's virtual joints, i.e. its pose in the world frame,
-as PRELIM_RULEBOOK.md A.3 publishes.
+as FINAL_RULEBOOK.md A.3 publishes.
 
 Needs Isaac Sim + OmniGibson; imported lazily by the factory (and inside the
 methods that touch the sim) so the rest of the gateway stays importable without them.

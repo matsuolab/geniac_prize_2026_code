@@ -293,7 +293,7 @@ class SubmissionWatcher:
 
     def _record_heads_at_deadline(self) -> None:
         """Record, once, the commit each team's ``main`` stood at at the deadline
-        (PRELIM_RULEBOOK.md §6.5). Its ranking submission is read at that commit from
+        (FINAL_RULEBOOK.md §6.5). Its ranking submission is read at that commit from
         then on, however long the checks take or are retried."""
         with self._heads_lock:
             if self._ranking.heads_at_deadline() is not None:

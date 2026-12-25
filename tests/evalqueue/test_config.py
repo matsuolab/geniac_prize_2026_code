@@ -91,7 +91,19 @@ def test_a_remote_simulator_no_subset_uses_does_not_limit_the_workers() -> None:
     assert config.slurm.workers == 2
 
 
-def test_a_remote_simulator_runs_on_one_gpu() -> None:
+def test_a_remote_simulator_may_spread_its_lanes_over_several_hosts() -> None:
+    lanes = {"max_lanes": 4}
+    one = SimulatorConfig.model_validate({"remote": {"host": "a"}, **lanes})
+    assert [one.remote_for(lane).host for lane in range(4)] == ["a"] * 4
+    two = SimulatorConfig.model_validate({"remote": [{"host": "a"}, {"host": "b"}], **lanes})
+    assert [two.remote_for(lane).host for lane in range(4)] == ["a", "b", "a", "b"]
+    with pytest.raises(ValueError, match="same GPU twice"):
+        SimulatorConfig.model_validate({"remote": [{"host": "a"}, {"host": "a"}], **lanes})
+    with pytest.raises(ValueError, match="more GPUs than max_lanes"):
+        SimulatorConfig.model_validate({"remote": [{"host": "a"}, {"host": "b"}], "max_lanes": 1})
+
+
+def test_a_remote_simulator_uses_no_gpu_of_the_worker() -> None:
     with pytest.raises(ValueError, match="gpus must be 1"):
         SimulatorConfig.model_validate({**REMOTE_SIMULATORS["behavior"], "gpus": 2})
     local = SimulatorConfig.model_validate({**REMOTE_SIMULATORS["robosuite"], "gpus": 2})

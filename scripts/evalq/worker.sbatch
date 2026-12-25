@@ -6,7 +6,7 @@
 #
 #   env -i PATH="$PATH" HOME="$HOME" LANG="$LANG" CAPX_EVALQ_PYTHON="$CAPX_EVALQ_PYTHON" \
 #       CAPX_SINGULARITY_MODULE="${CAPX_SINGULARITY_MODULE:-}" \
-#     sbatch -p part-$(id -gn) --gres=gpu:1 --export=ALL scripts/evalq/worker.sbatch [--max-jobs 1]
+#     sbatch -p part-$(id -gn) --gres=gpu:2 --export=ALL scripts/evalq/worker.sbatch [--max-jobs 1]
 #
 # sbatch gets only those variables (capx.evalqueue.slurm.WORKER_ENV): the worker
 # needs no token, and the shell it is submitted from may hold the intake or

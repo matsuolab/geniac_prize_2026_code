@@ -92,7 +92,7 @@ class ManifestEntry(BaseModel):
     instruction: str
     camera_names: list[str]
     action_spec_ref: str = Field(
-        description="Pointer into PRELIM_RULEBOOK.md for this embodiment's raw action schema."
+        description="Pointer into FINAL_RULEBOOK.md for this embodiment's raw action schema."
     )
     n_trials: int
     trial_steplimit: int
@@ -155,7 +155,7 @@ class TaskSpec(BaseModel):
             embodiment=self.embodiment,
             instruction=self.instruction,
             camera_names=self.camera_names,
-            action_spec_ref=f"PRELIM_RULEBOOK.md#action-{self.embodiment.value}",
+            action_spec_ref=f"FINAL_RULEBOOK.md#action-{self.embodiment.value}",
             n_trials=self.n_trials,
             trial_steplimit=self.trial_steplimit,
         )
@@ -173,7 +173,7 @@ class TaskPackManifest(BaseModel):
     """Every pack sets its own, including one that extends another: a subset of a
     round's tasks needs its own job budget, not the whole round's."""
     score_weights: dict[SimulatorId, Annotated[float, Field(gt=0)]] = Field(default_factory=dict)
-    """Per simulator, how much its success rate weighs in the score (PRELIM_RULEBOOK.md
+    """Per simulator, how much its success rate weighs in the score (FINAL_RULEBOOK.md
     §4.5). Empty, every trial weighs the same. Not published, and like ``limits`` not
     taken from a pack this one extends."""
     # Per simulator, modules shipped with the pack (in its directory or one of its

@@ -1,7 +1,7 @@
 """The official-mode ceiling on a submission image.
 
-The model needs none: a submission is given one GPU, so "fits one B300" is enforced
-by the allocation itself.
+The model needs none: a submission is given its GPUs, so "fits them" is enforced by the
+allocation itself.
 """
 
 from __future__ import annotations

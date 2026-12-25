@@ -295,7 +295,7 @@ def _save_trial_artifacts(
     if not config["output_dir"]:
         return None
     # task_completed is None on the gateway client path (success never crosses
-    # the boundary, PRELIM_RULEBOOK.md §4.5); record it as 0 in the artifact dir name.
+    # the boundary, FINAL_RULEBOOK.md §4.5); record it as 0 in the artifact dir name.
     task_completed_slot = 0 if task_completed is None else int(task_completed)
     trial_dir = (
         Path(config["output_dir"])

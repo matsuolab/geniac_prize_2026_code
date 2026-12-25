@@ -34,7 +34,7 @@ _HF_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,95}$")
 _COMMIT_SHA = re.compile(r"^[0-9a-f]{40}$")
 
 GB = 1024**3
-"""The unit of the image and weights limits: a GiB, as PRELIM_RULEBOOK.md §6.3 states them."""
+"""The unit of the image and weights limits: a GiB, as FINAL_RULEBOOK.md §6.3 states them."""
 
 WEIGHTS_MOUNT_ROOT = PurePosixPath("/models")
 """Every declared weights path sits under this, so a mount cannot cover the image's
