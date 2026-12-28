@@ -9,12 +9,14 @@ import pytest
 from PIL import Image
 
 from capx.gateway.recording import write_mp4
-from capx.utils.video_utils import _write_video
 
 FRAME = np.zeros((32, 32, 3), np.uint8)
 
 
 def _interaction_video(directory: Path) -> Path:
+    pytest.importorskip("cv2")
+    from capx.utils.video_utils import _write_video
+
     _write_video([FRAME] * 3, str(directory), suffix="t")
     return directory / "video_t.mp4"
 
