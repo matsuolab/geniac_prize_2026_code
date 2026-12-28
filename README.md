@@ -1,24 +1,24 @@
 # GENIAC-PRIZE 2026 テーマ2 評価コード
 
-[GENIAC-PRIZE 2026 テーマ2](https://geniac-prize.nedo.go.jp/theme2/) のコンペティションのためのリポジトリです。
+[GENIAC-PRIZE 2026 テーマ2](https://geniac-prize.nedo.go.jp/theme2/) のコンテストのためのリポジトリです。
 評価環境、提出の仕組み、参照実装が入っています。
 
 **決勝のルールは [FINAL_RULEBOOK.md](FINAL_RULEBOOK.md) に、予選のルールは [PRELIM_RULEBOOK.md](PRELIM_RULEBOOK.md) にすべて書いてあります。**
 
 このリポジトリは、ロボットマニピュレーション向けのコーディングエージェントのフレームワーク
 [CaP-X](https://github.com/capgym/cap-x)（[論文](https://arxiv.org/abs/2603.22435)、[プロジェクトページ](https://capgym.github.io/)）を元に、
-コンペティション用の評価環境を加えたものです。CaP-X は次のものからできています。
+コンテスト用の評価環境を加えたものです。CaP-X は次のものからできています。
 
 | コンポーネント | 内容 |
 | -------------- | ---- |
 | **CaP-Gym**    | エージェントが、知覚と制御のプリミティブを組み合わせた Python コードを生成してロボットを操作する、対話的な Gymnasium 環境です。Robosuite、LIBERO-PRO、BEHAVIOR のタスクを収録しています。 |
 | **CaP-Bench**  | コーディングエージェントを抽象化レベル・対話モード・視覚的グラウンディングの手法ごとに評価するベンチマークです。単一ターンの S1〜S4、複数ターンの M1〜M4 の8段階があります。 |
-| **CaP-Agent0** | 複数ターンの視覚差分、自動合成したスキルライブラリ、並列アンサンブル推論を備えた、学習不要のエージェントです。コンペティションの参照実装でもあります。 |
+| **CaP-Agent0** | 複数ターンの視覚差分、自動合成したスキルライブラリ、並列アンサンブル推論を備えた、学習不要のエージェントです。コンテストの参照実装でもあります。 |
 | **CaP-RL**     | GRPO でコーディングエージェントを強化学習するモジュールです。 |
 
 ---
 
-## コンペティションの評価
+## コンテストの評価
 
 ルール、評価のしくみ、提出物の形式、インターフェースの仕様は [FINAL_RULEBOOK.md](FINAL_RULEBOOK.md) にあります。
 
@@ -111,7 +111,7 @@ robot.goto_pose(target_pose, ik=my_ik_solver)
 
 ## CaP-X を単体で使う
 
-コンペティションの評価環境を使わずに、CaP-X のタスクを直接動かすこともできます。
+コンテストの評価環境を使わずに、CaP-X のタスクを直接動かすこともできます。
 
 ```bash
 uv run --no-sync --active capx/envs/launch.py \
@@ -121,7 +121,7 @@ uv run --no-sync --active capx/envs/launch.py \
 
 LLM のプロキシは [docs/configuration.md](docs/configuration.md)、Docker の開発用コンテナは [docker/README.md](docker/README.md) を見てください。
 
-> **コンペでの注意:** コンペで使えるモデルは、[ルールブック §7](FINAL_RULEBOOK.md#7-使えるモデル) の条件を満たすものだけです。GPT・Claude・Gemini などのクローズドモデルは、評価にもデータ生成にも使えません（§7.1）。この例のモデルは元の CaP-X のものです。
+> **コンテストでの注意:** コンテストで使えるモデルは、[ルールブック §7](FINAL_RULEBOOK.md#7-使えるモデル) の条件を満たすものだけです。GPT・Claude・Gemini などのクローズドモデルは、評価にもデータ生成にも使えません（§7.1）。この例のモデルは元の CaP-X のものです。
 
 ## ドキュメント
 

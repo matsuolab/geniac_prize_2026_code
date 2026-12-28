@@ -48,7 +48,7 @@ python capx/serving/openai_server.py   # model.sock で待ち受ける
 python capx/envs/launch.py --config-path env_configs/r1pro/b1k_hiding_Easter_eggs.yaml --model gpt-5 --total-trials 1
 ```
 
-> **コンペでの注意:** コンペで使えるモデルは、[ルールブック §7](../FINAL_RULEBOOK.md#7-使えるモデル) の条件を満たすものだけです。GPT・Claude・Gemini などのクローズドモデルは、評価にもデータ生成にも使えません（§7.1）。この例のモデルは元の CaP-X のものです。
+> **コンテストでの注意:** コンテストで使えるモデルは、[ルールブック §7](../FINAL_RULEBOOK.md#7-使えるモデル) の条件を満たすものだけです。GPT・Claude・Gemini などのクローズドモデルは、評価にもデータ生成にも使えません（§7.1）。この例のモデルは元の CaP-X のものです。
 
 この`launch.py`コマンドでは、次の処理が順番に行われます。
 
