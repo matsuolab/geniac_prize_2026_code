@@ -581,7 +581,7 @@ VSCode や Cursor など、IDE のリモート接続機能を使った接続は�
   "embodiment": "franka",                // franka | franka_bimanual | r1pro
   "instruction": "Pick up the red cube and lift it. Quaternions are WXYZ.",
   "camera_names": ["robot0_robotview"],
-  "action_spec_ref": "PRELIM_RULEBOOK.md#action-franka",
+  "action_spec_ref": "FINAL_RULEBOOK.md#action-franka",
   "n_trials": 1,                         // reset できる回数
   "trial_steplimit": 1500 }              // 1試行で進められる制御サイクルの数
 ```
