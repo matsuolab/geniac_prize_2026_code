@@ -97,7 +97,7 @@ def test_a_lane_supersedes_only_its_own_episode() -> None:
 
     with pytest.raises(GatewayError) as gone:
         step(a, superseded.episode_id)
-    assert gone.value.code is ErrorCode.CLIENT_TIMEOUT
+    assert gone.value.code is ErrorCode.UNKNOWN_EPISODE
     step(b, kept.episode_id)  # the other lane is untouched
 
 

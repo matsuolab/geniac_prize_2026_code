@@ -293,7 +293,7 @@ def test_attempt_trial_maps_reset_verdicts(
 
 def test_attempt_trial_other_gateway_error_reraises(monkeypatch: pytest.MonkeyPatch) -> None:
     with pytest.raises(GatewayError):
-        _run_attempt(monkeypatch, [GatewayError(ErrorCode.CLIENT_TIMEOUT, "slow")])
+        _run_attempt(monkeypatch, [GatewayError(ErrorCode.UNKNOWN_EPISODE, "gone")])
 
 
 def test_attempt_trial_a_dead_connection_at_reset_is_a_disconnect(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -315,7 +315,7 @@ def test_attempt_trial_reads_a_mid_episode_crash_off_the_shim(monkeypatch: pytes
 
 
 def test_attempt_trial_an_error_after_a_crash_is_still_a_void(monkeypatch: pytest.MonkeyPatch) -> None:
-    outcome, _ = _run_attempt(monkeypatch, [RuntimeError("gateway error [client_timeout]")], _ShimState(voided=True))
+    outcome, _ = _run_attempt(monkeypatch, [RuntimeError("gateway error [unknown_episode]")], _ShimState(voided=True))
     assert outcome is runner_module._Outcome.VOIDED
 
 

@@ -24,7 +24,7 @@ from capx.protocol.observations import FullObs, ProprioObs, decode_obs, encode_o
 
 class ErrorCode(str, enum.Enum):
     ENV_CRASH = "env_crash"  # sim-side failure: episode voided, trial refunded
-    CLIENT_TIMEOUT = "client_timeout"  # call for an episode that is over or unknown
+    UNKNOWN_EPISODE = "unknown_episode"  # episode not live on this lane: replaced, voided or unknown
     INVALID_ACTION = "invalid_action"  # action refused; the trial continues
     TRIALS_EXHAUSTED = "trials_exhausted"  # reset refused: no trials left for this task
     JOB_TIMEOUT = "job_timeout"  # whole-job budget reached

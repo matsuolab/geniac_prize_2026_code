@@ -1,6 +1,6 @@
 """The trial loop: attempt each task's trials over an ``EnvClient``.
 
-A gateway verdict mid-trial (``client_timeout``, ``invalid_action``) ends that one
+A gateway verdict mid-trial (``unknown_episode``, ``invalid_action``) ends that one
 trial and the loop moves on. ``env_crash`` voids and refunds the trial, so it is run
 again; ``job_timeout`` and ``job_finished`` stop the run.
 """
