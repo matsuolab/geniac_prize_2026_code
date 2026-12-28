@@ -1,4 +1,4 @@
-"""Ranking submissions: ``submission_ranking.yaml`` (PRELIM_RULEBOOK.md §6.5).
+"""Ranking submissions: ``submission_ranking.yaml`` (FINAL_RULEBOOK.md §6.5).
 
 Before the deadline the watcher only checks a team's ranking submission, the same way
 it checks an interim one but without moving any bytes, and keeps the outcome as the

@@ -1,4 +1,4 @@
-"""The round's deadline (``QueueConfig.deadline``, PRELIM_RULEBOOK.md §6.4).
+"""The round's deadline (``QueueConfig.deadline``, FINAL_RULEBOOK.md §6.4).
 
 From the deadline on, nothing new is queued, waiting submissions are cancelled and a
 running one is stopped without a result.

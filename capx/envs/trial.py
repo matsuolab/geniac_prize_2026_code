@@ -234,7 +234,7 @@ def _trial_video_dir(
 ) -> str:
     """Return the trial output directory path used for video saving."""
     # task_completed is None on the gateway client path (success never crosses
-    # the boundary, PRELIM_RULEBOOK.md §4.5); record it as 0 in the directory name.
+    # the boundary, FINAL_RULEBOOK.md §4.5); record it as 0 in the directory name.
     task_completed = info_step.get("task_completed")
     return os.path.join(
         config["output_dir"],

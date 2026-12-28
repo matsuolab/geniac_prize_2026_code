@@ -17,6 +17,7 @@ import viser.transforms as vtf
 import yaml
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
+from capx.serving.farthest_point_sampling import farthest_point_sample
 from capx.utils.unix_http import serve_app
 from capx.utils.graspnet_utils import camera_so3_looking_at_origin, sample_hemisphere_viewpoint, sample_random_camera_viewpoint, sample_hemisphere_viewpoints_evenly
 
@@ -523,6 +524,11 @@ def main(device: str = "cuda", socket: str = "graspnet.sock"):
     if pointnet_root not in sys.path:
         sys.path.append(pointnet_root)
     sys.path.append(vendor_root)
+
+    # contact_graspnet imports the function by name, so replace it before that import.
+    from models import pointnet2_utils
+
+    pointnet2_utils.farthest_point_sample = farthest_point_sample
 
     try:
         from contact_graspnet_pytorch.checkpoints import CheckpointIO

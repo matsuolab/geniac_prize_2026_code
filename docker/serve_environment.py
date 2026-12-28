@@ -22,6 +22,8 @@ Env vars:
   pick a fresh one per official run.
 - ``CAPX_BACKENDS`` (required) — comma list of ``simulator=unix:/path``
   (e.g. ``"robosuite=unix:/capx/sock/robosuite.sock,libero=unix:/capx/sock/libero.sock"``).
+  ``simulator:<gpu>=unix:/path`` is a backend on that GPU; a submission picks the GPU
+  of each episode with ``reset``'s ``gpu``.
 - ``CAPX_BACKENDS_ON_DEMAND`` — ``1`` when the routed AF_UNIX backends are started
   only when first needed (``RemoteEnvFactory``'s ``on_demand``), as the eval queue
   does. ``CAPX_BACKEND_START_TIMEOUT_S`` is how long to wait for one to listen.
@@ -34,8 +36,8 @@ Env vars:
   (``capx.gateway.recording``). Unset -> off. Never mounted into the submission.
 
 Each concurrent episode needs its own backend process, so a simulator with N routes
-runs at most N episodes at once, and the gateway accepts as many connections (lanes)
-as the largest pool.
+on a GPU runs at most N episodes at once there, and the gateway accepts as many
+connections (lanes) as the largest pool on one GPU.
 """
 
 from __future__ import annotations
@@ -45,6 +47,7 @@ import os
 import random
 import threading
 import time
+from collections import Counter
 from collections.abc import Callable
 from pathlib import Path
 
@@ -164,8 +167,9 @@ def main() -> None:
             raise SystemExit(f"CAPX_SIMULATORS={sorted(simulators)} left no tasks in {taskpack!r}")
     routes = _routes()
     recorder = _recorder(tasks)
-    lanes = max(len(pool) for pool in routes.values())
-    caps = {sim: len(pool) for sim, pool in sorted(routes.items())}
+    per_gpu = Counter((sim, address.gpu) for sim, pool in routes.items() for address in pool)
+    lanes = max(per_gpu.values())
+    caps = {f"{sim}:{gpu}": count for (sim, gpu), count in sorted(per_gpu.items())}
     factory = RemoteEnvFactory(
         routes,
         start_timeout_s=float(

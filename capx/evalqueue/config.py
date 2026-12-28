@@ -45,7 +45,7 @@ class WatcherConfig(BaseModel):
     *running* job is never cancelled, so while the team is at the cap with running
     jobs the new submission just waits: it is neither fetched nor rejected, and the
     next poll looks again. `evalq submit` bypasses the cap."""
-    max_weights_gb: float = 300.0
+    max_weights_gb: float = 800.0
     """Cap on the total size of the model repos one submission declares, in GiB, as a
     guard on shared storage. 0 disables it."""
 
@@ -72,7 +72,7 @@ class HubTeam(BaseModel):
 
 
 class HubConfig(BaseModel):
-    """Intake from HuggingFace — see PRELIM_RULEBOOK.md §6."""
+    """Intake from HuggingFace — see FINAL_RULEBOOK.md §6."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -92,7 +92,7 @@ class TeamsConfig(BaseModel):
     repo: str = ""
     """A git URL or a local repository. Unset, no team is registered."""
     ref: str = "main"
-    path: str = "teams/prelim"
+    path: str = "teams/final"
     """The directory of ``<team_id>.yaml`` files in ``repo``."""
 
 
@@ -129,7 +129,7 @@ class LeaderboardConfig(BaseModel):
 
 class QueueLimits(BaseModel):
     """How long the queue waits on processes to start, and how much a submission may
-    write (PRELIM_RULEBOOK.md §5)."""
+    write (FINAL_RULEBOOK.md §5)."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -193,16 +193,36 @@ class SimulatorConfig(BaseModel):
 
     image: str | None = None
     """Env-backend SIF, run on the worker node."""
-    remote: RemoteBackendConfig | None = None
-    """Or a backend on another machine, reached over ssh."""
+    remote: list[RemoteBackendConfig] = Field(default_factory=list)
+    """Or backends on other machines, reached over ssh: one entry, or a list whose GPUs
+    share the lanes evenly (lane 0 on the first, lane 1 on the second, and so on)."""
     max_lanes: int = Field(ge=1)
     """Episodes of this simulator one submission may run at once, each in its own
-    backend process started when first needed."""
+    backend process started when first needed: on each of ``gpus`` for an ``image``,
+    over all the GPUs together for a ``remote``."""
+    gpus: int = Field(default=1, ge=1)
+    """GPUs of the worker job its backends may run on, from 0: a submission picks one
+    for each episode with ``reset``'s ``gpu``. With more than one, each backend is
+    pinned to its GPU. A ``remote`` simulator uses none of them, so it leaves this at 1."""
+
+    @field_validator("remote", mode="before")
+    @classmethod
+    def _one_remote_needs_no_list(cls, value: object) -> object:
+        return [value] if isinstance(value, (dict, RemoteBackendConfig)) else value
+
+    def remote_for(self, lane: int) -> RemoteBackendConfig:
+        return self.remote[lane % len(self.remote)]
 
     @model_validator(mode="after")
     def _one_way_to_run(self) -> SimulatorConfig:
-        if (self.image is None) == (self.remote is None):
+        if (self.image is None) == (not self.remote):
             raise ValueError("a simulator needs exactly one of image or remote")
+        if self.remote and self.gpus != 1:
+            raise ValueError("a remote simulator uses none of the worker's GPUs: gpus must be 1")
+        if len({(remote.host, remote.gpu) for remote in self.remote}) != len(self.remote):
+            raise ValueError("remote names the same GPU twice")
+        if len(self.remote) > self.max_lanes:
+            raise ValueError("remote names more GPUs than max_lanes: some would never be used")
         return self
 
 
@@ -224,7 +244,7 @@ class SlurmConfig(BaseModel):
 
     partition: str = ""
     """Empty resolves to ``part-<primary group>``, this cluster's convention."""
-    gres: str = "gpu:1"
+    gres: str = "gpu:2"
     cpus_per_task: int = 32
     mem: str = "512G"
     time_limit: str = ""
@@ -232,7 +252,7 @@ class SlurmConfig(BaseModel):
     job_name: str = "capx-evalq-worker"
     workers: int = Field(default=2, ge=1)
     """How many worker jobs to keep alive, i.e. how many submissions are evaluated
-    at once, one GPU each. Must be 1 when a subset may use a ``remote`` simulator:
+    at once, each on its own ``gres``. Must be 1 when a subset may use a ``remote`` simulator:
     its GPU serves one evaluation at a time, so a second worker would only wait."""
 
 
@@ -270,9 +290,11 @@ class QueueConfig(BaseModel):
     simulators: dict[str, SimulatorConfig] = Field(
         default_factory=lambda: {
             "robosuite": SimulatorConfig(
-                image="singularity/images/capx-env-robosuite.sif", max_lanes=32
+                image="singularity/images/capx-env-robosuite.sif", max_lanes=32, gpus=2
             ),
-            "libero": SimulatorConfig(image="singularity/images/capx-env-libero.sif", max_lanes=32),
+            "libero": SimulatorConfig(
+                image="singularity/images/capx-env-libero.sif", max_lanes=32, gpus=2
+            ),
         }
     )
     """simulator id -> how its backends run. The lane caps are fixed for a round and
@@ -317,7 +339,7 @@ class QueueConfig(BaseModel):
     def remote_simulators(self) -> set[str]:
         """The ``remote`` simulators a subset may use. A subset without a simulator
         list runs whatever its pack holds, so it may use any of them."""
-        remote = {name for name, sim in self.simulators.items() if sim.remote is not None}
+        remote = {name for name, sim in self.simulators.items() if sim.remote}
         return {name for subset in self.subsets for name in subset.simulators or remote} & remote
 
     def resolve(self, path: str) -> Path:

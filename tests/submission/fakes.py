@@ -44,7 +44,7 @@ _DEFAULT_ENTRIES = [
         embodiment=Embodiment.FRANKA,
         instruction="Place the primary cube on top of the secondary cube. Quaternions are WXYZ.",
         camera_names=["robot0_robotview"],
-        action_spec_ref="PRELIM_RULEBOOK.md#action-franka",
+        action_spec_ref="FINAL_RULEBOOK.md#action-franka",
         n_trials=1,
         trial_steplimit=100,
     ),
@@ -55,7 +55,7 @@ _DEFAULT_ENTRIES = [
             "Put both the alphabet soup and the tomato sauce in the basket. Quaternions are WXYZ."
         ),
         camera_names=["agentview", "robot0_eye_in_hand"],
-        action_spec_ref="PRELIM_RULEBOOK.md#action-franka",
+        action_spec_ref="FINAL_RULEBOOK.md#action-franka",
         n_trials=1,
         trial_steplimit=100,
     ),
@@ -67,7 +67,7 @@ _DEFAULT_ENTRIES = [
             "grasps handle 1, then both lift the pot. Quaternions are WXYZ."
         ),
         camera_names=["agentview"],
-        action_spec_ref="PRELIM_RULEBOOK.md#action-franka_bimanual",
+        action_spec_ref="FINAL_RULEBOOK.md#action-franka_bimanual",
         n_trials=1,
         trial_steplimit=100,
     ),
@@ -76,7 +76,7 @@ _DEFAULT_ENTRIES = [
         embodiment=Embodiment.R1PRO,
         instruction="Find the can of soda on the floor and pick it up.",
         camera_names=["ego", "left_wrist", "right_wrist"],
-        action_spec_ref="PRELIM_RULEBOOK.md#action-r1pro",
+        action_spec_ref="FINAL_RULEBOOK.md#action-r1pro",
         n_trials=1,
         trial_steplimit=100,
     ),
@@ -350,7 +350,7 @@ class FakeEnvClient:
     def manifest(self) -> list[dict[str, Any]]:
         return self.manifest_entries
 
-    def reset(self, task_id: str) -> ResetResult:
+    def reset(self, task_id: str, gpu: int = 0) -> ResetResult:
         self._maybe_fail()
         used = self._trials_used.get(task_id, 0)
         budget = self._trial_budget.get(task_id)
@@ -423,7 +423,7 @@ class FakeEnvClient:
     def _require(self, episode_id: str) -> _FakeModel:
         model = self._models.get(episode_id)
         if model is None:
-            raise GatewayError(ErrorCode.CLIENT_TIMEOUT, f"unknown episode {episode_id!r}")
+            raise GatewayError(ErrorCode.UNKNOWN_EPISODE, f"unknown episode {episode_id!r}")
         return model
 
 

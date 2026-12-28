@@ -49,7 +49,7 @@ def _wrist_entry_client() -> FakeEnvClient:
         embodiment=Embodiment.FRANKA,
         instruction="wrist-only task",
         camera_names=["robot0_eye_in_hand"],
-        action_spec_ref="PRELIM_RULEBOOK.md#action-franka",
+        action_spec_ref="FINAL_RULEBOOK.md#action-franka",
         n_trials=1,
         trial_steplimit=100,
     )

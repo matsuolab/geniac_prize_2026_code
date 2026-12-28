@@ -19,6 +19,8 @@
 #                      (default env_configs/gateway/runner.yaml)
 #   CAPX_SOCKET_DIR    0700 directory for the model and sidecar sockets
 #                      (default $HOME/.capx/sockets); vLLM serves on model.sock there
+#   CAPX_GPUS          GPUs to use, over the runner config's `gpus`: the model is served
+#                      on each, and the simulators are spread over them
 #   CAPX_GPU_UTIL / CAPX_MAX_MODEL_LEN / CAPX_MAX_NUM_SEQS
 #   CAPX_SERVE_TIMEOUT_S  how long to wait for vLLM to come up (default 1800)
 #   CAPX_SERVE_EXTRA_ARGS extra vLLM server flags (default: --attention-backend TRITON_ATTN)
@@ -44,25 +46,23 @@ ensure_private_dir(path.parent)
 print(path)
 ')"
 GPU_UTIL="${CAPX_GPU_UTIL:-0.72}"
-# The runner opens `--concurrency` or the runner config's `concurrency` lanes, capped
-# at CAPX_MAX_LANES; the server's batch is sized for that many trials at once.
-CONCURRENCY="$(python - "${RUNNER_CONFIG}" "${CAPX_MAX_LANES:-1}" "$@" <<'PY'
-import argparse, sys, yaml
-config, max_lanes, *flags = sys.argv[1:]
-parser = argparse.ArgumentParser(add_help=False)
-parser.add_argument("--concurrency", type=int)
-lanes = parser.parse_known_args(flags)[0].concurrency
-if lanes is None:
-    lanes = int(yaml.safe_load(open(config)).get("concurrency", 1))
-print(min(lanes, int(max_lanes)))
+# The GPUs and lanes the runner will use, from the same flags, environment and config.
+read -r GPUS LANES < <(python - --config-path "${RUNNER_CONFIG}" "$@" <<'PY'
+import tyro
+from capx.submission.run import SubmissionArgs, resolve_config
+cfg = resolve_config(tyro.cli(SubmissionArgs))
+print(cfg.gpus, cfg.lanes)
 PY
-)"
+)
+[[ -n "${LANES:-}" ]] || { echo "[agent0] could not read the runner config" >&2; exit 1; }
 # A multiturn prompt carries the executed code, the console output and the images,
 # and grows every turn; once it overflows, vLLM answers 400 and the trial dies.
 MAX_MODEL_LEN="${CAPX_MAX_MODEL_LEN:-65536}"
 # Ten generations per turn per lane: the reference config runs the parallel
 # ensemble (nine candidates plus a synthesis).
-MAX_NUM_SEQS="${CAPX_MAX_NUM_SEQS:-$(( CONCURRENCY * 10 > 32 ? CONCURRENCY * 10 : 32 ))}"
+# With data parallelism the limit is per GPU, and so are the lanes counted here.
+GPU_LANES=$(( (LANES + GPUS - 1) / GPUS ))
+MAX_NUM_SEQS="${CAPX_MAX_NUM_SEQS:-$(( GPU_LANES * 10 > 32 ? GPU_LANES * 10 : 32 ))}"
 SERVE_TIMEOUT_S="${CAPX_SERVE_TIMEOUT_S:-1800}"
 
 # Default under CAPX_OUTPUT_DIR, which the queue binds out of the container:
@@ -90,6 +90,8 @@ SERVE_EXTRA_ARGS="${CAPX_SERVE_EXTRA_ARGS:---attention-backend TRITON_ATTN}"
 # than eager mode, for under a minute of extra startup.
 ENFORCE_EAGER="${CAPX_ENFORCE_EAGER:-0}"
 [ "${ENFORCE_EAGER}" = "0" ] && EAGER_FLAG="" || EAGER_FLAG="--enforce-eager"
+# A copy of the model on each GPU, behind the one socket.
+(( GPUS > 1 )) && PARALLEL_FLAGS="--data-parallel-size ${GPUS}" || PARALLEL_FLAGS=""
 
 # The fallback object localizer (capx/integrations/vision/molmo.py) runs when
 # SAM3's language path finds nothing. Its default Molmo server does not exist in
@@ -97,7 +99,7 @@ ENFORCE_EAGER="${CAPX_ENFORCE_EAGER:-0}"
 export CAPX_MOLMO_URL="${CAPX_MOLMO_URL:-http+unix://model.sock/v1}"
 export CAPX_MOLMO_MODEL="${CAPX_MOLMO_MODEL:-${MODEL}}"
 
-echo "[agent0] serving ${MODEL} from ${MODEL_PATH} on ${MODEL_SOCKET}"
+echo "[agent0] serving ${MODEL} from ${MODEL_PATH} on ${MODEL_SOCKET}: ${GPUS} GPU(s), ${LANES} lane(s)"
 echo "[agent0] fallback localizer -> ${CAPX_MOLMO_URL} (${CAPX_MOLMO_MODEL})"
 # fp8 on the fly keeps a 27B inside a single card's budget alongside the sim's
 # rendering context; it needs compute capability >= 8.9 (Ada/Hopper/Blackwell).
@@ -123,6 +125,7 @@ fi
     --max-model-len "${MAX_MODEL_LEN}" \
     --max-num-seqs "${MAX_NUM_SEQS}" \
     ${EAGER_FLAG} \
+    ${PARALLEL_FLAGS} \
     --reasoning-parser qwen3 \
     ${SERVE_EXTRA_ARGS} ) > "${LOGS}/vllm.log" 2>&1 &
 SERVE_PID=$!

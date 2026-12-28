@@ -54,7 +54,7 @@ def _load_results(store: EvalStore, teams: set[str]) -> dict[str, list[RunResult
 
 @dataclass(frozen=True)
 class Weighting:
-    """How the score weighs each simulator's success rate (PRELIM_RULEBOOK.md §4.5): the
+    """How the score weighs each simulator's success rate (FINAL_RULEBOOK.md §4.5): the
     subsets' packs' ``score_weights``, and per subset each task's simulator and trials."""
 
     weights: dict[str, float]
@@ -90,7 +90,7 @@ def score_weighting(config: QueueConfig) -> Weighting | None:
 def score_result(
     result: RunResult, expected_subsets: list[str], weighting: Weighting | None = None
 ) -> tuple[float | None, int]:
-    """(score, subsets scored) for one run (PRELIM_RULEBOOK.md §4.5): each simulator's
+    """(score, subsets scored) for one run (FINAL_RULEBOOK.md §4.5): each simulator's
     successful trials over its trials, averaged with ``weighting``'s weights over the
     simulators the run has trials on. Without a weighting, successful trials over every
     trial of every subset.
@@ -157,7 +157,7 @@ def _subset_counts(
 
 
 _SCORED_FAILURES = {ErrorCode.SUBMISSION_FAILED, ErrorCode.SUBMISSION_STORAGE_EXCEEDED}
-"""Failures that end a submission the way an exit does (PRELIM_RULEBOOK.md A.1)."""
+"""Failures that end a submission the way an exit does (FINAL_RULEBOOK.md A.1)."""
 
 
 def _counts(subset: SubsetResult) -> bool:
@@ -286,7 +286,7 @@ def _team_entry(
 
 
 def _standing(score: float, time_taken_s: float | None) -> tuple[float, float]:
-    """What a rank is decided on, best first (PRELIM_RULEBOOK.md §4.5): the higher
+    """What a rank is decided on, best first (FINAL_RULEBOOK.md §4.5): the higher
     score, then the shorter time taken. Teams equal on both share a rank. The score is
     rounded so float noise does not split a tie."""
     return (-round(score, 9), time_taken_s if time_taken_s is not None else float("inf"))
@@ -386,7 +386,7 @@ def _team_activity(
 
 def _ranking_view(entry: RankingEntry | None) -> dict[str, Any] | None:
     """What the board says of a team's ranking submission: only how its check came out
-    (PRELIM_RULEBOOK.md §6.5). ``final`` once it is the one recorded at the deadline."""
+    (FINAL_RULEBOOK.md §6.5). ``final`` once it is the one recorded at the deadline."""
     if entry is None:
         return None
     return {

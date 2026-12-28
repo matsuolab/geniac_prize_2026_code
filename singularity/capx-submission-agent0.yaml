@@ -1,6 +1,6 @@
 # submission.yaml for the CaP-Agent0 reference image, for `capx evalq submit
 # --manifest ... --image singularity/images/capx-submission-agent0.sif`. A team's own
-# submission.yaml has the same shape plus an `image` entry (PRELIM_RULEBOOK.md §6.2).
+# submission.yaml has the same shape plus an `image` entry (FINAL_RULEBOOK.md §6.2).
 team_id: agent0-reference
 submission_id: agent0
 weights:

@@ -1,26 +1,26 @@
 # GENIAC-PRIZE 2026 テーマ2 評価コード
 
-[GENIAC-PRIZE 2026 テーマ2](https://geniac-prize.nedo.go.jp/theme2/) のコンペティションのためのリポジトリです。
+[GENIAC-PRIZE 2026 テーマ2](https://geniac-prize.nedo.go.jp/theme2/) のコンテストのためのリポジトリです。
 評価環境、提出の仕組み、参照実装が入っています。
 
-**予選のルールは [PRELIM_RULEBOOK.md](PRELIM_RULEBOOK.md) にすべて書いてあります。**
+**決勝のルールは [FINAL_RULEBOOK.md](FINAL_RULEBOOK.md) に、予選のルールは [PRELIM_RULEBOOK.md](PRELIM_RULEBOOK.md) にすべて書いてあります。**
 
 このリポジトリは、ロボットマニピュレーション向けのコーディングエージェントのフレームワーク
 [CaP-X](https://github.com/capgym/cap-x)（[論文](https://arxiv.org/abs/2603.22435)、[プロジェクトページ](https://capgym.github.io/)）を元に、
-コンペティション用の評価環境を加えたものです。CaP-X は次のものからできています。
+コンテスト用の評価環境を加えたものです。CaP-X は次のものからできています。
 
 | コンポーネント | 内容 |
 | -------------- | ---- |
 | **CaP-Gym**    | エージェントが、知覚と制御のプリミティブを組み合わせた Python コードを生成してロボットを操作する、対話的な Gymnasium 環境です。Robosuite、LIBERO-PRO、BEHAVIOR のタスクを収録しています。 |
 | **CaP-Bench**  | コーディングエージェントを抽象化レベル・対話モード・視覚的グラウンディングの手法ごとに評価するベンチマークです。単一ターンの S1〜S4、複数ターンの M1〜M4 の8段階があります。 |
-| **CaP-Agent0** | 複数ターンの視覚差分、自動合成したスキルライブラリ、並列アンサンブル推論を備えた、学習不要のエージェントです。コンペティションの参照実装でもあります。 |
+| **CaP-Agent0** | 複数ターンの視覚差分、自動合成したスキルライブラリ、並列アンサンブル推論を備えた、学習不要のエージェントです。コンテストの参照実装でもあります。 |
 | **CaP-RL**     | GRPO でコーディングエージェントを強化学習するモジュールです。 |
 
 ---
 
-## コンペティションの評価
+## コンテストの評価
 
-ルール、評価のしくみ、提出物の形式、インターフェースの仕様は [PRELIM_RULEBOOK.md](PRELIM_RULEBOOK.md) にあります。
+ルール、評価のしくみ、提出物の形式、インターフェースの仕様は [FINAL_RULEBOOK.md](FINAL_RULEBOOK.md) にあります。
 
 - [提出の手順](docs/submission.md): 手元での評価、イメージの作成、HuggingFace への提出
 - [評価環境の運用](docs/operations.md): 評価キューを動かす主催者向け
@@ -69,8 +69,10 @@ gateway とバックエンドは Unix ソケットでしか待ち受けません
 CaP-Agent0（LLM の複数ターンループ、SAM3 と GraspNet による知覚、制御プリミティブ）は、`EnvClient` を通して3つのシミュレータすべてで動きます。
 
 ```bash
-PYTHONPATH=. python -m capx.submission.run --config-path env_configs/gateway/runner.yaml
+PYTHONPATH=. python -m capx.submission.run --config-path env_configs/gateway/runner.yaml --gpus 1
 ```
+
+`gpus` は使う GPU の数です。`runner.yaml` は決勝の評価に合わせて 2 で、レーンを2枚の GPU に交互に割り当てます（`reset` の `gpu`）。上の手順の gateway のように、シミュレータを1枚の GPU だけで動かすときは `--gpus 1` か `CAPX_GPUS=1` にします。イメージの `CAPX_GPUS` も同じ働きで、vLLM は GPU ごとに1つずつモデルを載せます。
 
 gateway には `CAPX_ENV_SOCKET` のソケット、なければ設定の `gateway_socket`（既定は `/capx/run/gateway.sock`）で接続します。タスクごとの設定（プロンプト、使う API）は `env_configs/gateway/*.yaml` にあり、`task_map` で選ばれます。必要なものは torch（CPU で可）、jax と pyroki、そして設定が参照するサーバー（vLLM、SAM3、GraspNet、PyRoKi、両腕のタスクでは OWL-ViT と SAM2）です。
 
@@ -109,7 +111,7 @@ robot.goto_pose(target_pose, ik=my_ik_solver)
 
 ## CaP-X を単体で使う
 
-コンペティションの評価環境を使わずに、CaP-X のタスクを直接動かすこともできます。
+コンテストの評価環境を使わずに、CaP-X のタスクを直接動かすこともできます。
 
 ```bash
 uv run --no-sync --active capx/envs/launch.py \
@@ -119,12 +121,13 @@ uv run --no-sync --active capx/envs/launch.py \
 
 LLM のプロキシは [docs/configuration.md](docs/configuration.md)、Docker の開発用コンテナは [docker/README.md](docker/README.md) を見てください。
 
-> **コンペでの注意:** コンペで使えるモデルは、[ルールブック §7](PRELIM_RULEBOOK.md#7-使えるモデル) の条件を満たすものだけです。GPT・Claude・Gemini などのクローズドモデルは、評価にもデータ生成にも使えません（§7.1）。この例のモデルは元の CaP-X のものです。
+> **コンテストでの注意:** コンテストで使えるモデルは、[ルールブック §7](FINAL_RULEBOOK.md#7-使えるモデル) の条件を満たすものだけです。GPT・Claude・Gemini などのクローズドモデルは、評価にもデータ生成にも使えません（§7.1）。この例のモデルは元の CaP-X のものです。
 
 ## ドキュメント
 
 | ガイド | 内容 |
 | ----- | ---- |
+| [決勝ルールブック](FINAL_RULEBOOK.md) | 決勝のルール、評価のしくみ、提出物の形式、インターフェースの仕様 |
 | [予選ルールブック](PRELIM_RULEBOOK.md) | 予選のルール、評価のしくみ、提出物の形式、インターフェースの仕様 |
 | [提出の手順](docs/submission.md) | 手元での評価、イメージの作成、HuggingFace への提出 |
 | [タスクパック](docs/taskpacks.md) | `pack.yaml` の形式 |

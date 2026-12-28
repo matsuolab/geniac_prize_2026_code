@@ -95,9 +95,11 @@ class SubmissionConfig(BaseModel):
     """Runner-level config (``env_configs/gateway/runner.yaml``).
 
     ``trials_per_task`` unset runs every trial the manifest gives each task.
-    ``concurrency`` is how many trials run at once, each on its own gateway
-    connection; the gateway caps it (``CAPX_MAX_LANES``). ``simulator_lanes`` is the
-    gateway's lane cap per simulator (PRELIM_RULEBOOK.md §4.4), which the runner keeps
+    ``gpus`` is how many GPUs the trials' simulators are spread over: lane ``i`` resets
+    on GPU ``i % gpus``. ``concurrency`` is how many trials run at once per GPU, each on
+    its own gateway connection, and ``max_lanes`` caps them all together
+    (``CAPX_MAX_LANES``). ``simulator_lanes`` is the
+    gateway's lane cap per simulator (FINAL_RULEBOOK.md §4.4), which the runner keeps
     to so no lane waits for a backend (capx/submission/worklist.py). ``task_map`` names a task
     family config per ``task_id``, ahead of the embodiment/camera fallback.
     ``use_parallel_ensemble`` generates nine candidates per turn and synthesises one
@@ -112,7 +114,9 @@ class SubmissionConfig(BaseModel):
     temperature: float = 0.0
     max_tokens: int = 4096
     trials_per_task: int | None = Field(default=None, ge=1)
+    gpus: int = Field(default=1, ge=1)
     concurrency: int = Field(default=1, ge=1)
+    max_lanes: int | None = Field(default=None, ge=1)
     simulator_lanes: dict[Simulator, PositiveInt] = Field(default_factory=dict)
     output_dir: str = "outputs"
     task_filter: list[str] | None = None
@@ -122,6 +126,11 @@ class SubmissionConfig(BaseModel):
     use_video_differencing: bool = False
     use_wrist_camera: bool = False
     use_parallel_ensemble: bool = False
+
+    @property
+    def lanes(self) -> int:
+        wanted = self.concurrency * self.gpus
+        return wanted if self.max_lanes is None else min(wanted, self.max_lanes)
 
 
 def load_submission_config(path: str) -> SubmissionConfig:

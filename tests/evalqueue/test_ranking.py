@@ -488,7 +488,7 @@ def test_the_ranking_submission_is_read_at_the_commit_it_is_given(tmp_path, monk
 
 
 def test_a_ranking_submission_is_named_by_its_manifest_s_values(tmp_path, monkeypatch) -> None:
-    """The interim rule (PRELIM_RULEBOOK.md §6.4): the run's job id changes with any value
+    """The interim rule (FINAL_RULEBOOK.md §6.4): the run's job id changes with any value
     of the file, a weights revision included, and not with how it is written."""
     fake, source = _hub(tmp_path, monkeypatch, {RANKING_MANIFEST_NAME: manifest_bytes(), "agent.sif": IMAGE})
     team = source.teams()[0]

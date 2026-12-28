@@ -30,7 +30,7 @@
 
 本番の評価キューは Docker ではなく Singularity で動きますが、同じく提出物のコンテナには
 ネットワークを与えず、gateway のソケットだけを `/capx/run/gateway.sock` に渡します
-（[PRELIM_RULEBOOK.md](../PRELIM_RULEBOOK.md) §4.1）。
+（[FINAL_RULEBOOK.md](../FINAL_RULEBOOK.md) §4.1）。
 
 ### 実行する
 
@@ -60,7 +60,7 @@ CAPX_BACKENDS=robosuite=unix:/capx/sock/robosuite.sock,libero=unix:/capx/sock/li
   上に作ります。1つあたり約12GB の GPU メモリを使います。
 - `run_submission.py` は、配線を確かめるための単純なポリシーを動かすだけです。参照実装
   （CaP-Agent0）を動かすときは、エントリポイントを
-  `python -m capx.submission.run --config-path env_configs/gateway/runner.yaml` にし、
+  `python -m capx.submission.run --config-path env_configs/gateway/runner.yaml --gpus 1` にし、
   `Dockerfile.submission` の中でコメントアウトしてある依存（vLLM、SAM3、GraspNet、PyRoKi）を入れます。
 
 ### シミュレータを追加する

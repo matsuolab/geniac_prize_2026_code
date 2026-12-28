@@ -1,7 +1,7 @@
 # 評価キューの運用
 
 主催者向けに、評価キューを立ち上げて提出物を評価し、運用するための手順をまとめます。
-提出物が満たすことと評価のルールは [PRELIM_RULEBOOK.md](../PRELIM_RULEBOOK.md)、チームが提出する手順は
+提出物が満たすことと評価のルールは [FINAL_RULEBOOK.md](../FINAL_RULEBOOK.md)、チームが提出する手順は
 [submission.md](submission.md) にあります。ここではそれを繰り返しません。
 
 ## 1. 仕組み
@@ -10,7 +10,7 @@
 3種類のプロセスはこのディレクトリを介してだけやり取りします。
 
 ```
-ログインノード（GPU 不要）                         計算ノード（GPU 1枚 / worker）
+ログインノード（GPU 不要）                         計算ノード（GPU 2枚 / worker）
 capx evalq watch      HF を確認 → 検証 → 取得 ─┐
 capx evalq submit     手元の .sif を直接入れる ─┼─▶ <root>/queue ─▶ capx evalq worker
 capx evalq supervise  worker ジョブを維持       │                    gateway ─ env-<sim> ─ 提出コンテナ
@@ -100,7 +100,12 @@ sbatch -p <partition> --gres=gpu:1 scripts/evalq/verify-isolation.sbatch
 
 - バックエンドは必要になったときに起動します。gateway が `be/<sim>-<lane>.sock.want` を置くと
   runner がそのレーンのバックエンドを起動し、落ちたバックエンドは次に要求されたときに
-  起動し直します。同時に動くのは1シミュレータあたり最大 `max_lanes` 個です。
+  起動し直します。同時に動くのは1シミュレータ・1 GPU あたり最大 `max_lanes` 個です（`remote` は全 GPU の合計で `max_lanes` 個）。
+- `gpus` が 2 以上のシミュレータ（既定の robosuite と libero は 2）は、GPU ごとにバックエンドを分けて起動します。提出物は `reset` の
+  `gpu` でエピソードごとに GPU を選び、gateway はその GPU のバックエンド（GPU 0 は
+  `be/<sim>-<lane>.sock`、GPU n は `be/<sim>-gpu<n>-<lane>.sock`）を使います。バックエンドには
+  `CUDA_VISIBLE_DEVICES` と `MUJOCO_EGL_DEVICE_ID` にその GPU の番号を渡します。worker の `slurm.gres` も
+  同じ数の GPU を取るようにします（`gpu:2` など）。
 - ラウンドのルール（`trial_time_s`、`n_trials`、`trial_steplimit`）は各タスクパックの
   `pack.yaml` の `limits` にあり、キューの設定には書きません。
 - ジョブ全体の時間は `trial_time_s` × その subset が選んだタスクの試行の総数です。
@@ -177,7 +182,7 @@ sbatch -p <partition> --gres=gpu:1 scripts/evalq/test-in-image.sbatch tests/subm
 ### 重み
 
 提出コンテナにはネットワークが無いので、モデルは `submission.yaml` の `weights` で申告して
-もらいます（形式は [PRELIM_RULEBOOK.md](../PRELIM_RULEBOOK.md) §6.2）。キューは受け付けるとき（`watch` または
+もらいます（形式は [FINAL_RULEBOOK.md](../FINAL_RULEBOOK.md) §6.2）。キューは受け付けるとき（`watch` または
 `submit` の時点）に `weights/<owner>--<name>/<commit>/` へ取得し、実行時に申告された `path` へ
 読み取り専用で mount します。repo と commit が同じなら複数の提出で共有します。
 
@@ -194,7 +199,7 @@ sbatch -p <partition> --gres=gpu:1 scripts/evalq/test-in-image.sbatch tests/subm
   トークンと同じに扱います。
 - チームの org の外のリポジトリは、公開されているものだけを受け付けます。主催者のトークンは
   登録前のチームの org なども読めるので、非公開のものを取得させないためです。
-- 1提出の重みの合計の上限は `watcher.max_weights_gb`（既定 300、単位は GiB）です。
+- 1提出の重みの合計の上限は `watcher.max_weights_gb`（既定 800、単位は GiB）です。
 - 待機中・実行中のどのジョブも使っていない重みは、worker がジョブを1つ終えるたびに消します。
   取得から10分以内のものは残します。
 
@@ -219,11 +224,11 @@ SAM3（約7GB、gated）、両腕のタスクで使う OWLv2 と SAM2.1 を使�
 | `limits` | 21600 / 600 秒、20 GiB / 100,000 個 | `submission_startup_s`、`backend_startup_s`、`submission_storage_gb`、`submission_storage_files`（§1） |
 | `watcher` | | `poll_interval_s`（worker の確認間隔）、`max_active_per_team`（1）、`max_weights_gb` |
 | `hub` | | `token_env`（`CAPX_HF_TOKEN`）、`poll_interval_s`（60） |
-| `teams` | 登録無し | `repo`、`ref`（`main`）、`path`（`teams/prelim`）。チームの登録を読む場所（§5） |
+| `teams` | 登録無し | `repo`、`ref`（`main`）、`path`（`teams/final`）。チームの登録を読む場所（§5） |
 | `subsets` | `original`（Robosuite と LIBERO） | `name`、`taskpack`、`simulators`（空ならパックの全タスク） |
 | `gateway_image` | `singularity/images/capx-gateway.sif` | |
-| `simulators` | robosuite・libero（各 `max_lanes: 32`） | `<id>: {image または remote, max_lanes}` |
-| `slurm` | | `partition`、`gres`（`gpu:1`）、`cpus_per_task`（32）、`mem`（512G）、`time_limit`、`job_name`、`workers`（2。`remote` のシミュレータを使う subset があるときは 1 だけ。§6） |
+| `simulators` | robosuite・libero（各 `max_lanes: 32`、`gpus: 2`） | `<id>: {image または remote, max_lanes, gpus}`（`gpus` は書かなければ 1。`remote` は 1 だけで、別ホストの GPU を複数使うときは `remote` をリストにする。§6） |
+| `slurm` | | `partition`、`gres`（`gpu:2`）、`cpus_per_task`（32）、`mem`（512G）、`time_limit`、`job_name`、`workers`（2。`remote` のシミュレータを使う subset があるときは 1 だけ。§6） |
 | `leaderboard` | 公開しない | `repo`、`token_env`（`CAPX_HF_LEADERBOARD_TOKEN`）、`interval_s`（60、これ未満は不可）、`heartbeat_s`（1800）など（§5.1） |
 
 `master_seed` は各エピソードの seed の元です。seed の求め方はコードと一緒に公開されているので、
@@ -281,7 +286,7 @@ worker を1件だけ処理する設定で投げます。
 mkdir -p logs
 env -i PATH="$PATH" HOME="$HOME" LANG="$LANG" CAPX_EVALQ_PYTHON="$CAPX_EVALQ_PYTHON" \
     CAPX_SINGULARITY_MODULE="${CAPX_SINGULARITY_MODULE:-}" \
-  sbatch -p <partition> --gres=gpu:1 --cpus-per-task=32 --mem=512G \
+  sbatch -p <partition> --gres=gpu:2 --cpus-per-task=32 --mem=512G \
     --job-name=capx-smoke -t 06:00:00 --export=ALL \
     scripts/evalq/worker.sbatch --config ~/capx-queue/queue.yaml --max-jobs 1
 ```
@@ -324,16 +329,16 @@ python3 -m json.tool ~/capx-queue/root/results/agent0-reference__smoke-1__*.json
 ## 5. HuggingFace からの提出を受け付ける
 
 チームは自分の org のリポジトリに push するだけです（[submission.md](submission.md)）。
-何をしたら評価されるかは [PRELIM_RULEBOOK.md](../PRELIM_RULEBOOK.md) §6.4 にあります。
+何をしたら評価されるかは [FINAL_RULEBOOK.md](../FINAL_RULEBOOK.md) §6.4 にあります。
 
 **トークン**: 主催者アカウントで期限の無い fine-grained token を発行し、`CAPX_HF_TOKEN` に入れます。
 未設定だと `hf auth login` の期限付きトークンを使い、切れると受け付けがエラーも出さずに止まります。
 gated な重みの通知を受けるには、`watch` を動かす環境に `CAPX_SLACK_WEBHOOK_URL` も入れます（[§2 の重み](#重み)）。
 
-**チームの登録**: チームは、このリポジトリに `teams/prelim/<team_id>.yaml` を足す pull request を送ります
+**チームの登録**: チームは、このリポジトリに `teams/final/<team_id>.yaml` を足す pull request を送ります
 （ルールブック §6.1）。運営は、`repo` の org がそのチームのために用意した org であることを確かめてからマージします。
 チームの身元はリポジトリの org で決まり、他チームの org にあるイメージや重みは却下されます。
-`tests/evalqueue/test_teams.py` は、`teams/prelim/` のファイルがすべて正しいことも確かめます。
+`tests/evalqueue/test_teams.py` は、`teams/` のファイルがすべて正しいことも確かめます。
 
 watcher は、確認のたびに `teams.repo` の `teams.ref` を `git fetch` して読み直すので、マージすれば
 次の確認から監視が始まります。再起動はいりません。読めなかったファイルは警告を出して飛ばし、
@@ -344,7 +349,7 @@ git が失敗したときは前に読んだ一覧を使います。読んだ一�
 teams:
   repo: https://github.com/<owner>/<repo>.git
   ref: main
-  path: teams/prelim
+  path: teams/final
 ```
 
 **確認**:
@@ -490,6 +495,17 @@ simulators:
       volumes:
         - cap-x-geniac_behavior-assets:/data
         - cap-x-geniac_behavior-appdata:/cache
+```
+
+GPU を2枚使うときは `remote` をリストにします。レーンは順に割り当てるので、`max_lanes: 4` なら2本ずつになります。
+worker は使う GPU すべてのロックを取ってからジョブを取ります。どのホストにもイメージとアセットを用意します。
+
+```yaml
+  behavior:
+    max_lanes: 4                     # 2台の合計
+    remote:
+      - {host: <behavior-host-1>, volumes: [cap-x-geniac_behavior-assets:/data, cap-x-geniac_behavior-appdata:/cache]}
+      - {host: <behavior-host-2>, volumes: [cap-x-geniac_behavior-assets:/data, cap-x-geniac_behavior-appdata:/cache]}
 ```
 
 コンテナは `--network none` で作り（`docker create`、`docker start -a`）、終わると worker が `docker rm -f` で消します。

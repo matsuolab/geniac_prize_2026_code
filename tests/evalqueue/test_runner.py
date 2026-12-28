@@ -594,6 +594,38 @@ def test_local_backends_keep_compile_caches_in_their_private_tmp(setup) -> None:
         assert _host_path(backend, inside).is_relative_to(store.root)
 
 
+def test_backends_on_two_gpus_are_routed_and_pinned_by_gpu(setup) -> None:
+    """A submission picks an episode's GPU with reset's gpu; the gateway finds that
+    GPU's backends by the route's :<gpu>, and each backend renders on its own GPU."""
+    config, store, job, monkeypatch = setup
+    config.simulators["robosuite"].gpus = 2
+    spawn = FakeSpawn(lanes={"robosuite": 1, "robosuite:1": 1})
+    monkeypatch.setattr(runner_module, "_spawn", spawn)
+    EvalRunner(config, store).run(job, "run1")
+
+    routes = _env_value(spawn.commands["gateway"], "CAPX_BACKENDS").split(",")
+    assert "robosuite=unix:/capx/sock/be/robosuite-0.sock" in routes
+    assert "robosuite:1=unix:/capx/sock/be/robosuite-gpu1-0.sock" in routes
+    assert len(routes) == 2 * config.simulators["robosuite"].max_lanes
+    for name, gpu in (("env-robosuite-0", "0"), ("env-robosuite-gpu1-0", "1")):
+        backend = spawn.commands[name]
+        assert _env_value(backend, "CUDA_VISIBLE_DEVICES") == gpu
+        assert _env_value(backend, "MUJOCO_EGL_DEVICE_ID") == gpu
+    assert _env_value(spawn.commands["submission"], "CAPX_MAX_LANES") == str(
+        config.simulators["robosuite"].max_lanes
+    )
+
+
+def test_backends_on_one_gpu_are_not_pinned(setup) -> None:
+    config, store, job, monkeypatch = setup
+    spawn = FakeSpawn(lanes={"robosuite": 1})
+    monkeypatch.setattr(runner_module, "_spawn", spawn)
+    EvalRunner(config, store).run(job, "run1")
+
+    env = _env(spawn.commands["env-robosuite-0"])
+    assert "CUDA_VISIBLE_DEVICES" not in env and "MUJOCO_EGL_DEVICE_ID" not in env
+
+
 def test_a_simulator_needs_a_backend_configured(setup) -> None:
     config, store, job, monkeypatch = setup
     config.simulators = {}
@@ -1176,9 +1208,11 @@ def remote_setup(setup):
     config, store, job, monkeypatch = setup
     config.simulators = {
         "robosuite": SimulatorConfig(
-            remote=RemoteBackendConfig(
-                host="simbox", volumes=["assets:/data"], socket_dir="/tmp/capx-remote"
-            ),
+            remote=[
+                RemoteBackendConfig(
+                    host="simbox", volumes=["assets:/data"], socket_dir="/tmp/capx-remote"
+                )
+            ],
             max_lanes=1,
         )
     }
@@ -1309,7 +1343,7 @@ def test_a_remote_container_and_its_directory_carry_its_gpu(remote_setup) -> Non
     """The leftover cleanup goes by GPU: another GPU of the host may be running
     another evaluation."""
     config, store, job, monkeypatch, spawn = remote_setup
-    config.simulators["robosuite"].remote.gpu = "1"
+    config.simulators["robosuite"].remote[0].gpu = "1"
     monkeypatch.setattr(runner_module, "_ssh", FakeSsh())
 
     leased(config, store).run(job, "run1")
@@ -1501,6 +1535,28 @@ def test_a_stop_while_the_host_is_asked_is_a_stop(remote_setup, answer) -> None:
     assert not isinstance(stopped.value, LeaseLost)
 
 
+def test_remote_lanes_are_spread_over_the_hosts(remote_setup) -> None:
+    config, store, job, monkeypatch, spawn = remote_setup
+    first = config.simulators["robosuite"].remote[0]
+    config.simulators["robosuite"].remote = [first, first.model_copy(update={"host": "simbox2"})]
+    config.simulators["robosuite"].max_lanes = 2
+    spawn._lanes = {"robosuite": 2}
+    ssh = FakeSsh()
+    monkeypatch.setattr(runner_module, "_ssh", ssh)
+    runner = leased(config, store)
+    assert {key[0] for key in runner._leases} == {"simbox", "simbox2"}
+
+    runner.run(job, "run1")
+
+    assert {host for host, _, _ in spawn.copies} == {"simbox", "simbox2"}
+    for lane, host in ((0, "simbox"), (1, "simbox2")):
+        assert spawn.commands[f"env-robosuite-{lane}"][-2] == host
+        assert spawn.commands[f"forward-robosuite-{lane}"][-1] == host
+    swept = {host for host, command in ssh.calls if "ids=$(" in command}
+    removed = {host for host, command in ssh.calls if command.startswith("rm -rf /tmp/capx-remote/")}
+    assert swept == removed == {"simbox", "simbox2"}
+
+
 def test_no_remote_backend_starts_without_a_live_lease(remote_setup, tmp_path) -> None:
     config, store, job, monkeypatch, spawn = remote_setup
     monkeypatch.setattr(runner_module, "_ssh", FakeSsh())
@@ -1543,7 +1599,7 @@ def test_remote_socket_paths_are_checked_for_the_last_lane_before_the_run(
     """The kernel refuses a socket path over 107 bytes. Found only when the lane
     starts, it would void that lane's episodes while the job clock runs."""
     config, store, job, monkeypatch, spawn = remote_setup
-    remote = config.simulators["robosuite"].remote
+    [remote] = config.simulators["robosuite"].remote
     config.simulators["robosuite"].max_lanes = 11
     # <socket_dir>/capx-<8 random>-gpu-0/robosuite-10.sock
     fixed = len("/capx-12345678-gpu-0") + len("/robosuite-10.sock")
@@ -1899,7 +1955,7 @@ def test_a_local_backend_that_never_creates_its_socket_is_retired(setup, tmp_pat
     backends = runner_module._Backends(config, layout, ["robosuite"], {})
     starts: list[FakePopen] = []
 
-    def start_local(simulator, lane):
+    def start_local(simulator, gpu, lane):
         starts.append(FakePopen())  # alive, and never binds its socket
         return runner_module._Proc(name=f"env-{simulator}-{lane}", popen=starts[-1], log=tmp_path / "log")
 
@@ -1927,7 +1983,7 @@ def test_a_backend_the_gateway_asks_to_stop_is_retired_and_can_start_again(setup
     starts: list[FakePopen] = []
     sock = root / "be" / "robosuite-0.sock"
 
-    def start_local(simulator, lane):
+    def start_local(simulator, gpu, lane):
         starts.append(FakePopen())
         sock.touch()
         return runner_module._Proc(name=f"env-{simulator}-{lane}", popen=starts[-1], log=tmp_path / "log")
@@ -1981,7 +2037,7 @@ def test_closing_does_not_wait_out_a_backend_start(setup, tmp_path) -> None:
     backends = runner_module._Backends(config, layout, ["robosuite"], {})
     starts: list[FakePopen] = []
 
-    def start_local(simulator, lane):
+    def start_local(simulator, gpu, lane):
         starts.append(FakePopen())  # alive, and never binds its socket
         return runner_module._Proc(name=f"env-{simulator}-{lane}", popen=starts[-1], log=tmp_path / "log")
 
@@ -2009,7 +2065,7 @@ def test_a_start_that_fails_late_leaves_its_replacement_alone(setup, tmp_path) -
     popens = iter([first, second])
     first_gives_up = threading.Event()
 
-    def start_local(simulator, lane):
+    def start_local(simulator, gpu, lane):
         return runner_module._Proc(name=f"env-{simulator}-{lane}", popen=next(popens), log=tmp_path / "log")
 
     def wait_until(ready, proc, *args, **kwargs):
@@ -2052,7 +2108,7 @@ def test_a_backend_that_exits_starts_again_when_next_asked_for(setup, tmp_path) 
     procs = backends._procs
     starts: list[FakePopen] = []
 
-    def start_local(simulator, lane):
+    def start_local(simulator, gpu, lane):
         popen = FakePopen()
         starts.append(popen)
         (root / "be" / f"{simulator}-{lane}.sock").touch()

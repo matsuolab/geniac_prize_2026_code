@@ -16,7 +16,7 @@ import socket
 from dataclasses import dataclass
 from typing import Any, Protocol, TypeVar, runtime_checkable
 
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel, StrictInt, ValidationError
 
 from capx.protocol.actions import InvalidActionError, RawAction, decode_action, encode_action
 from capx.protocol.observations import FullObs, ProprioObs, decode_obs, encode_obs
@@ -24,7 +24,7 @@ from capx.protocol.observations import FullObs, ProprioObs, decode_obs, encode_o
 
 class ErrorCode(str, enum.Enum):
     ENV_CRASH = "env_crash"  # sim-side failure: episode voided, trial refunded
-    CLIENT_TIMEOUT = "client_timeout"  # call for an episode that is over or unknown
+    UNKNOWN_EPISODE = "unknown_episode"  # episode not live on this lane: replaced, voided or unknown
     INVALID_ACTION = "invalid_action"  # action refused; the trial continues
     TRIALS_EXHAUSTED = "trials_exhausted"  # reset refused: no trials left for this task
     JOB_TIMEOUT = "job_timeout"  # whole-job budget reached
@@ -70,9 +70,11 @@ class EnvProtocol(Protocol):
         """List attemptable tasks (``ManifestEntry`` dicts). No grading info."""
         ...
 
-    def reset(self, task_id: str) -> ResetResult:
+    def reset(self, task_id: str, gpu: int = 0) -> ResetResult:
         """Begin an episode. The gateway allocates the seed internally and does
-        not disclose it; trial accounting is charged here."""
+        not disclose it; trial accounting is charged here. ``gpu`` picks the GPU the
+        episode's simulator runs on, for the simulators that run on the submission's
+        GPUs; the others ignore it."""
         ...
 
     def step(self, episode_id: str, action: RawAction) -> StepResult:
@@ -95,8 +97,9 @@ class EnvProtocol(Protocol):
 _logger = logging.getLogger(__name__)
 
 
-class _TaskRequest(BaseModel):
+class _ResetRequest(BaseModel):
     task_id: str
+    gpu: StrictInt = 0
 
 
 class _EpisodeRequest(BaseModel):
@@ -140,7 +143,8 @@ def dispatch_to_wire(
         if method == "manifest":
             result: dict[str, Any] = {"tasks": gateway.manifest()}
         elif method == "reset":
-            reset = gateway.reset(_read(_TaskRequest, payload).task_id)
+            asked = _read(_ResetRequest, payload)
+            reset = gateway.reset(asked.task_id, asked.gpu)
             result = {
                 "episode_id": reset.episode_id,
                 "instruction": reset.instruction,
@@ -293,8 +297,8 @@ class EnvClient:
     def manifest(self) -> list[dict[str, Any]]:
         return self._transport.call("manifest", {})["tasks"]
 
-    def reset(self, task_id: str) -> ResetResult:
-        resp = self._transport.call("reset", {"task_id": task_id})
+    def reset(self, task_id: str, gpu: int = 0) -> ResetResult:
+        resp = self._transport.call("reset", {"task_id": task_id, "gpu": gpu})
         obs = decode_obs(resp["obs"])
         assert isinstance(obs, FullObs)
         return ResetResult(episode_id=resp["episode_id"], obs=obs, instruction=resp["instruction"])

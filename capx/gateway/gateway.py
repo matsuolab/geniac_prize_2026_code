@@ -25,7 +25,7 @@ import threading
 import time
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
-from typing import Any, Protocol, TypeVar
+from typing import Any, Protocol, TypeVar, runtime_checkable
 
 import numpy as np
 
@@ -68,6 +68,19 @@ class EnvFactory(Protocol):
     def build(self, spec: TaskSpec) -> LowLevelEnv: ...
 
 
+@runtime_checkable
+class GpuPlacedEnvFactory(EnvFactory, Protocol):
+    """A factory that can put a simulator's env on one of several GPUs, as ``reset``'s
+    ``gpu`` asks. ``build(spec)`` is ``build_on(spec, 0)``."""
+
+    def gpu_count(self, simulator: str) -> int:
+        """How many GPUs this simulator's envs can be put on: ``gpu`` runs from 0 to
+        one less. A simulator with one ignores ``gpu``."""
+        ...
+
+    def build_on(self, spec: TaskSpec, gpu: int) -> LowLevelEnv: ...
+
+
 def full_obs(env: LowLevelEnv, obs_filter: ObsFilter) -> FullObs:
     return obs_filter.to_full(env.get_observation(), sim_time=env.sim_time)
 
@@ -84,6 +97,7 @@ class _BuiltEnv:
     """The env a lane holds, reused across the trials of one task."""
 
     task_id: str
+    gpu: int
     env: LowLevelEnv
     obs_filter: ObsFilter
 
@@ -128,6 +142,9 @@ class _Shared:
 
     tasks: dict[str, TaskSpec]
     factory: EnvFactory
+    gpus: int
+    """How many GPUs ``reset`` may name: the most any of the pack's simulators can be
+    put on."""
     config: EvalConfig
     referee: Referee
     scoring: Scoring
@@ -155,7 +172,7 @@ class GatewaySession:
     """One lane of a :class:`Gateway`: at most one live episode and its env.
 
     A new ``reset`` supersedes this lane's previous episode, and the env is reused
-    across trials of the same task.
+    across trials of the same task on the same GPU.
     """
 
     def __init__(self, shared: _Shared) -> None:
@@ -170,18 +187,20 @@ class GatewaySession:
             for spec in self._shared.tasks.values()
         ]
 
-    def reset(self, task_id: str) -> ResetResult:
+    def reset(self, task_id: str, gpu: int = 0) -> ResetResult:
         shared = self._shared
         spec = shared.tasks.get(task_id)
         if spec is None:
             raise RequestError(f"unknown task_id: {task_id!r}")
+        if not 0 <= gpu < shared.gpus:
+            raise RequestError(f"gpu must be from 0 to {shared.gpus - 1}, got {gpu}")
         with self._lock, shared.in_flight.call():
             episode = shared.referee.begin_episode(task_id)
             # Retire the superseded episode before any env work, so the referee's
             # live set stays bounded even when the build or reset below crashes.
             self._end_episode()
             shared.timing.begin(episode.episode_id, spec.task_id)
-            built = self._env_for(spec, episode)
+            built = self._env_for(spec, self._placement(spec, gpu), episode)
             started = shared.clock()
             try:
                 built.env.reset(seed=episode.seed)
@@ -385,19 +404,33 @@ class GatewaySession:
             if action_dim is not None and got != action_dim:
                 raise InvalidActionError(f"r1pro.action must have dim {action_dim}, got {got}")
 
-    def _env_for(self, spec: TaskSpec, episode: Episode) -> _BuiltEnv:
-        """Reuse the lane's env across trials of the same task; rebuild it otherwise.
+    def _placement(self, spec: TaskSpec, gpu: int) -> int:
+        """The GPU this task's env goes on: the one asked for, or 0 for a simulator
+        that runs on one GPU only."""
+        factory = self._shared.factory
+        if isinstance(factory, GpuPlacedEnvFactory) and gpu < factory.gpu_count(spec.simulator):
+            return gpu
+        return 0
+
+    def _env_for(self, spec: TaskSpec, gpu: int, episode: Episode) -> _BuiltEnv:
+        """Reuse the lane's env across trials of the same task on the same GPU; rebuild
+        it otherwise.
 
         The lane owns a new env as soon as it is built, so a crash in the reset that
         follows closes it and gives its backend back.
         """
-        if self._built is not None and self._built.task_id == spec.task_id:
-            return self._built
+        built = self._built
+        if built is not None and built.task_id == spec.task_id and built.gpu == gpu:
+            return built
         self._discard_env()
+        factory = self._shared.factory
         try:
-            env = self._shared.factory.build(spec)
+            if isinstance(factory, GpuPlacedEnvFactory):
+                env = factory.build_on(spec, gpu)
+            else:
+                env = factory.build(spec)
             built = self._built = _BuiltEnv(
-                spec.task_id, env, ObsFilter(camera_names=spec.camera_names)
+                spec.task_id, gpu, env, ObsFilter(camera_names=spec.camera_names)
             )
             if env.embodiment != spec.embodiment.value:
                 raise RuntimeError(
@@ -431,8 +464,15 @@ class GatewaySession:
 
     def _require(self, episode_id: str) -> _Active:
         if self._active is None or self._active.episode.episode_id != episode_id:
-            raise GatewayError(ErrorCode.CLIENT_TIMEOUT, f"unknown episode {episode_id!r}")
+            raise GatewayError(ErrorCode.UNKNOWN_EPISODE, f"unknown episode {episode_id!r}")
         return self._active
+
+
+def _gpu_count(factory: EnvFactory, tasks: dict[str, TaskSpec]) -> int:
+    if not isinstance(factory, GpuPlacedEnvFactory):
+        return 1
+    simulators = {spec.simulator for spec in tasks.values()}
+    return max((factory.gpu_count(simulator) for simulator in simulators), default=1)
 
 
 class Gateway:
@@ -467,6 +507,7 @@ class Gateway:
         self._shared = _Shared(
             tasks=tasks,
             factory=factory,
+            gpus=_gpu_count(factory, tasks),
             config=config,
             referee=Referee(
                 tasks,
@@ -570,4 +611,11 @@ class Gateway:
         return self._shared.referee.live_episodes()
 
 
-__all__ = ["EnvFactory", "Gateway", "GatewaySession", "full_obs", "proprio_obs"]
+__all__ = [
+    "EnvFactory",
+    "Gateway",
+    "GatewaySession",
+    "GpuPlacedEnvFactory",
+    "full_obs",
+    "proprio_obs",
+]

@@ -1,4 +1,4 @@
-"""Submission size-limit gate (PRELIM_RULEBOOK.md §6.3): the image ceiling."""
+"""Submission size-limit gate (FINAL_RULEBOOK.md §6.3): the image ceiling."""
 
 from __future__ import annotations
 

@@ -25,8 +25,11 @@ class SubmissionArgs:
     model: str | None = None
     server_url: str | None = None
     trials_per_task: int | None = None
+    gpus: int | None = None
+    """Unset falls back to ``CAPX_GPUS``, then the YAML."""
     concurrency: int | None = None
-    """Capped at ``CAPX_MAX_LANES``, the most connections the gateway accepts."""
+    """Per GPU. All of them together are capped at ``CAPX_MAX_LANES``, the most
+    connections the gateway accepts."""
     task_filter: list[str] | None = None
     use_parallel_ensemble: bool | None = None
     """Unset falls back to ``CAPX_USE_PARALLEL_ENSEMBLE``, then the YAML."""
@@ -64,15 +67,19 @@ def _apply_overrides(cfg: SubmissionConfig, args: SubmissionArgs) -> SubmissionC
         from_env = _env_bool("CAPX_USE_PARALLEL_ENSEMBLE")
         if from_env is not None:
             overrides["use_parallel_ensemble"] = from_env
-    max_lanes = _env_int("CAPX_MAX_LANES")
-    concurrency = overrides.get("concurrency", cfg.concurrency)
-    if max_lanes is not None and concurrency > max_lanes:
-        overrides["concurrency"] = max_lanes
+    if args.gpus is None and (gpus := _env_int("CAPX_GPUS")) is not None:
+        overrides["gpus"] = gpus
+    if (max_lanes := _env_int("CAPX_MAX_LANES")) is not None:
+        overrides["max_lanes"] = max_lanes
     return SubmissionConfig.model_validate({**cfg.model_dump(), **overrides})
 
 
+def resolve_config(args: SubmissionArgs) -> SubmissionConfig:
+    return _apply_overrides(load_submission_config(args.config_path), args)
+
+
 def main(args: SubmissionArgs) -> None:
-    run_submission(_apply_overrides(load_submission_config(args.config_path), args))
+    run_submission(resolve_config(args))
 
 
 if __name__ == "__main__":

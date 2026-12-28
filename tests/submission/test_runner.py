@@ -111,7 +111,7 @@ def _entry(task_id: str, embodiment: str, camera_names: list[str]) -> ManifestEn
         embodiment=Embodiment(embodiment),
         instruction="do the thing",
         camera_names=camera_names,
-        action_spec_ref="PRELIM_RULEBOOK.md#action-franka",
+        action_spec_ref="FINAL_RULEBOOK.md#action-franka",
         n_trials=2,
         trial_steplimit=100,
     )
@@ -162,14 +162,14 @@ def test_the_simulator_is_told_from_embodiment_and_cameras(embodiment, cameras, 
 def test_build_shim_forwards_step_chunk_for_franka() -> None:
     task_cfg = TaskRunConfig(apis=[_STUB_API_NAME], prompt="x", step_chunk=7)
     entry = _entry("stack_cubes", "franka", ["robot0_robotview"])
-    shim = runner_module._build_shim(object(), entry, task_cfg)
+    shim = runner_module._build_shim(object(), entry, task_cfg, 0)
     assert shim._step_chunk == 7
 
 
 def test_build_shim_forwards_step_chunk_and_knobs_for_r1pro() -> None:
     task_cfg = TaskRunConfig(apis=[_STUB_API_NAME], prompt="x", step_chunk=4, r1pro=R1ProKnobs(settle_cycles=3))
     entry = _entry("picking_up_trash", "r1pro", ["ego", "left_wrist", "right_wrist"])
-    shim = runner_module._build_shim(object(), entry, task_cfg)
+    shim = runner_module._build_shim(object(), entry, task_cfg, 0)
     assert shim._step_chunk == 4
     assert shim._knobs.settle_cycles == 3
 
@@ -293,7 +293,7 @@ def test_attempt_trial_maps_reset_verdicts(
 
 def test_attempt_trial_other_gateway_error_reraises(monkeypatch: pytest.MonkeyPatch) -> None:
     with pytest.raises(GatewayError):
-        _run_attempt(monkeypatch, [GatewayError(ErrorCode.CLIENT_TIMEOUT, "slow")])
+        _run_attempt(monkeypatch, [GatewayError(ErrorCode.UNKNOWN_EPISODE, "gone")])
 
 
 def test_attempt_trial_a_dead_connection_at_reset_is_a_disconnect(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -315,7 +315,7 @@ def test_attempt_trial_reads_a_mid_episode_crash_off_the_shim(monkeypatch: pytes
 
 
 def test_attempt_trial_an_error_after_a_crash_is_still_a_void(monkeypatch: pytest.MonkeyPatch) -> None:
-    outcome, _ = _run_attempt(monkeypatch, [RuntimeError("gateway error [client_timeout]")], _ShimState(voided=True))
+    outcome, _ = _run_attempt(monkeypatch, [RuntimeError("gateway error [unknown_episode]")], _ShimState(voided=True))
     assert outcome is runner_module._Outcome.VOIDED
 
 
@@ -775,7 +775,7 @@ class _RefusedClient(FakeEnvClient):
         self._refuse()
         return []
 
-    def reset(self, task_id: str) -> Any:
+    def reset(self, task_id: str, gpu: int = 0) -> Any:
         self._refuse()
 
 
@@ -915,7 +915,7 @@ class _OutOfStepClient(_ReconnectingClient):
         self._resets = 0
         self._out_of_step = False
 
-    def reset(self, task_id: str) -> Any:
+    def reset(self, task_id: str, gpu: int = 0) -> Any:
         self._resets += 1
         if self._resets > self._break_after:
             self._out_of_step = True
@@ -1060,7 +1060,7 @@ class _BudgetedClient(FakeEnvClient):
         super().__init__()
         self.budget = budget
 
-    def reset(self, task_id: str) -> Any:
+    def reset(self, task_id: str, gpu: int = 0) -> Any:
         with self.budget.lock:
             if self.budget.left == 0:
                 raise GatewayError(ErrorCode.TRIALS_EXHAUSTED, "no trials left")
@@ -1162,7 +1162,7 @@ def test_the_trial_loop_stops_once_the_gateway_ends_the_episode(
     client.set_flags_after(1, truncated=True)
     task_cfg = TaskRunConfig(apis=[_MOVES_API_NAME], prompt="{task_instruction}", record_video=False)
     entry = ManifestEntry.model_validate(client.manifest()[0])
-    env = build_code_env(runner_module._build_shim(client, entry, task_cfg), task_cfg)
+    env = build_code_env(runner_module._build_shim(client, entry, task_cfg, 0), task_cfg)
 
     turns: list[int] = []
     monkeypatch.setattr(trial_module, "_query_initial_code", lambda args, config, obs: (code, None, None, None))
@@ -1196,7 +1196,7 @@ def test_no_decision_is_asked_for_after_the_last_block(
     client = FakeEnvClient()
     task_cfg = TaskRunConfig(apis=[_MOVES_API_NAME], prompt="{task_instruction}", record_video=False)
     entry = ManifestEntry.model_validate(client.manifest()[0])
-    env = build_code_env(runner_module._build_shim(client, entry, task_cfg), task_cfg)
+    env = build_code_env(runner_module._build_shim(client, entry, task_cfg, 0), task_cfg)
     turns: list[int] = []
     monkeypatch.setattr(trial_module, "_query_initial_code", lambda args, config, obs: ("x = 1", None, None, None))
     monkeypatch.setattr(
@@ -1245,7 +1245,7 @@ def test_the_summary_keeps_every_blocks_stderr(
         apis=[_MOVES_API_NAME, _FAILS_API_NAME], prompt="{task_instruction}", record_video=False
     )
     entry = ManifestEntry.model_validate(client.manifest()[0])
-    env = build_code_env(runner_module._build_shim(client, entry, task_cfg), task_cfg)
+    env = build_code_env(runner_module._build_shim(client, entry, task_cfg, 0), task_cfg)
     # The messages are put together at run time so the code itself, which the summary
     # also carries, does not contain them.
     second = "fail('second' + ' block failed')"
@@ -1298,6 +1298,7 @@ def _overrides(**env: str):
     args = run_module.SubmissionArgs(config_path="unused")
     with pytest.MonkeyPatch.context() as mp:
         mp.delenv("CAPX_MAX_LANES", raising=False)
+        mp.delenv("CAPX_GPUS", raising=False)
         for key, value in env.items():
             mp.setenv(key, value)
         return run_module._apply_overrides(cfg, args)
@@ -1337,10 +1338,43 @@ def test_an_unset_environment_leaves_the_config_alone() -> None:
     assert got.concurrency == 1
 
 
-def test_the_gateway_caps_the_lanes_the_config_asks_for() -> None:
-    assert _overrides(CAPX_MAX_LANES="1").concurrency == 1
+def test_concurrency_is_per_gpu_and_the_gateway_caps_the_total() -> None:
+    assert _overrides(CAPX_GPUS="2").lanes == 2
+    assert _overrides(CAPX_GPUS="2", CAPX_MAX_LANES="1").lanes == 1
+    assert _overrides(CAPX_GPUS="2", CAPX_MAX_LANES="32").lanes == 2
+
+
+class _GpuClient(FakeEnvClient):
+    def __init__(self) -> None:
+        super().__init__()
+        self.gpus: list[int] = []
+
+    def reset(self, task_id: str, gpu: int = 0) -> Any:
+        self.gpus.append(gpu)
+        return super().reset(task_id, gpu)
+
+
+@pytest.mark.parametrize(("gpus", "expected"), [(1, [0, 0, 0, 0]), (2, [0, 1, 0, 1])])
+def test_lanes_alternate_between_the_gpus(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, gpus: int, expected: list[int]
+) -> None:
+    clients = [_GpuClient() for _ in range(4)]
+    monkeypatch.setattr(runner_module, "build_env_clients", lambda cfg, lanes: clients[:lanes])
+    _patch_no_op_servers(monkeypatch)
+    every_lane_runs = threading.Barrier(4, timeout=10.0)
+
+    def fake_run(env, trial, launch_args, config_dict, multi_turn_prompt):
+        env.reset()
+        every_lane_runs.wait()
+        return _summary(trial)
+
+    monkeypatch.setattr(runner_module, "_run_single_trial", fake_run)
+    config = _one_task_config(tmp_path, 4, gpus=gpus, concurrency=4 // gpus)
+    runner_module.run_submission(config)
+
+    assert [client.gpus for client in clients] == [[gpu] for gpu in expected]
 
 
 def test_a_lane_cap_above_the_config_leaves_it_alone() -> None:
-    assert _overrides(CAPX_MAX_LANES="32").concurrency == 1
+    assert _overrides(CAPX_MAX_LANES="32").lanes == 1
 

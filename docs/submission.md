@@ -1,7 +1,7 @@
 # 提出の手順
 
 手元で評価してから提出するまでの手順です。提出物が満たすこと、何をしたら評価されるか、
-採点と順位は [PRELIM_RULEBOOK.md](../PRELIM_RULEBOOK.md) にあります。
+採点と順位は [FINAL_RULEBOOK.md](../FINAL_RULEBOOK.md) にあります。
 
 ## 1. 手元で評価する
 
@@ -41,6 +41,9 @@ capx eval --taskpack taskpacks/original --mode dev --simulators robosuite
 - `runner.yaml` とタスクごとの設定（`env_configs/gateway/*.yaml`）に知らないキーがあると、
   起動したときにエラーになります。`task_map` の `config` を相対パスで書くと、
   `runner.yaml` のあるディレクトリからの相対になります。
+- 使う GPU の数は `runner.yaml` の `gpus`（既定 2）か `CAPX_GPUS` で決まります。vLLM は GPU ごとに1つずつモデルを
+  載せ（`--data-parallel-size`）、シミュレータはレーンごとに GPU へ交互に割り当てます。知覚のサーバーは GPU 0 で
+  動きます。1つのモデルを2枚に分けて載せたいときは、`agent0-entrypoint.sh` の vLLM の起動を書き換えます。
 - カメラの画像を使うかどうかは `use_visual_feedback`、`use_img_differencing`、
   `use_video_differencing` だけで決まります。画像を受け付けないモデルでは `false` にします。
 - gateway が `env_crash` で無効にした試行は返却されるので、ランナーはその試行を
@@ -51,7 +54,7 @@ capx eval --taskpack taskpacks/original --mode dev --simulators robosuite
 ## 3. 提出用リポジトリを用意する
 
 1. チームの org に、提出用の model リポジトリを1つ作ります（例: `team-alpha-org/capx-submission`）。
-2. このリポジトリに `teams/prelim/<team_id>.yaml` を足す pull request を送ります（ルールブック §6.1）。
+2. このリポジトリに `teams/final/<team_id>.yaml` を足す pull request を送ります（ルールブック §6.1）。
 
 ## 4. 提出する
 

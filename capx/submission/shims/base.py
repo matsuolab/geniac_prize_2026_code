@@ -78,8 +78,10 @@ class GatewayShimBase:
         *,
         camera_names: list[str],
         step_chunk: int = STEP_CHUNK_DEFAULT,
+        gpu: int = 0,
     ) -> None:
         self._client = client
+        self._gpu = gpu
         self._task_id = task_id
         self._camera_names = list(camera_names)
         self._step_chunk = step_chunk
@@ -153,7 +155,7 @@ class GatewayShimBase:
         self._disconnected = False
         self._reset_failed = False
         try:
-            result = self._client.reset(self._task_id)
+            result = self._client.reset(self._task_id, self._gpu)
         except GatewayError:
             raise
         except BaseException:

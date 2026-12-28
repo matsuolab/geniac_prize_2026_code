@@ -386,7 +386,7 @@ class FleetingSuccessFactory(FakeFactory):
 
 
 def test_a_success_inside_a_repeat_counts() -> None:
-    """Achieving the task once during the trial is a success (PRELIM_RULEBOOK.md §4.5),
+    """Achieving the task once during the trial is a success (FINAL_RULEBOOK.md §4.5),
     so one step of repeat=3 must score what three steps of repeat=1 would."""
     client, gateway = client_for(make_tasks(), FleetingSuccessFactory(), EnforcementMode.OFFICIAL)
     reset = client.reset("t")

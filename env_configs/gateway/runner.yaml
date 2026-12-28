@@ -8,7 +8,9 @@ temperature: 0.0
 # The server's --max-model-len (agent0-entrypoint.sh) leaves room for it.
 max_tokens: 8192
 # trials_per_task is unset: run every trial the manifest gives each task.
-# Throughput peaks at 16 lanes on one B300.
+# The final round gives a submission two B300s. CAPX_GPUS=1 (or --gpus 1) runs on one.
+gpus: 2
+# Per GPU: throughput peaks at 16 lanes on one B300.
 concurrency: 16
 # The gateway's lane cap per simulator (rulebook §4.4). A lane is handed only a trial
 # it can start, and BEHAVIOR's trials go out first, so no lane sits waiting for a

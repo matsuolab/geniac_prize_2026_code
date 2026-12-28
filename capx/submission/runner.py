@@ -1,6 +1,6 @@
 """Run the reference agent's trials against the gateway.
 
-Each manifest task resolves to a task family config. ``cfg.concurrency`` lanes, each
+Each manifest task resolves to a task family config. ``cfg.lanes`` lanes, each
 on its own gateway connection, pull (task, trial) items off one shared worklist and
 run them through ``capx.envs.trial._run_single_trial`` directly, never through
 ``capx.envs.runner``'s retry wrapper, so a reset error does not silently spend
@@ -103,7 +103,9 @@ def resolve_task_config_path(entry: ManifestEntry, cfg: SubmissionConfig) -> str
     }[simulator_of(entry)]
 
 
-def _build_shim(client: EnvClient, entry: ManifestEntry, task_cfg: TaskRunConfig) -> GatewayShimBase:
+def _build_shim(
+    client: EnvClient, entry: ManifestEntry, task_cfg: TaskRunConfig, gpu: int
+) -> GatewayShimBase:
     camera_names = list(entry.camera_names)
     if entry.embodiment is Embodiment.R1PRO:
         return R1ProGatewayShim(
@@ -111,6 +113,7 @@ def _build_shim(client: EnvClient, entry: ManifestEntry, task_cfg: TaskRunConfig
             entry.task_id,
             camera_names=camera_names,
             step_chunk=task_cfg.step_chunk,
+            gpu=gpu,
             knobs=task_cfg.r1pro,
         )
     if entry.embodiment is Embodiment.FRANKA_BIMANUAL:
@@ -119,7 +122,9 @@ def _build_shim(client: EnvClient, entry: ManifestEntry, task_cfg: TaskRunConfig
         shim_cls = FrankaGatewayShim
     else:
         raise ValueError(f"no shim for embodiment {entry.embodiment.value!r}")
-    return shim_cls(client, entry.task_id, camera_names=camera_names, step_chunk=task_cfg.step_chunk)
+    return shim_cls(
+        client, entry.task_id, camera_names=camera_names, step_chunk=task_cfg.step_chunk, gpu=gpu
+    )
 
 
 def _build_launch_args(cfg: SubmissionConfig, config_path: str) -> LaunchArgs:
@@ -343,7 +348,7 @@ def _run_lane(
                 continue
             servers.ensure(work.config_path, work.task_cfg)
             if shim is None or env is None or env_task != task_id:
-                shim = _build_shim(client, work.entry, work.task_cfg)
+                shim = _build_shim(client, work.entry, work.task_cfg, lane % cfg.gpus)
                 env = build_code_env(shim, work.task_cfg)
                 env_task = task_id
             output_dir = os.path.join(cfg.output_dir, task_id)
@@ -416,7 +421,7 @@ def _replace_connection(
 
 
 def run_submission(cfg: SubmissionConfig) -> None:
-    lanes = max(1, cfg.concurrency)
+    lanes = cfg.lanes
     clients = build_env_clients(cfg, lanes)
     servers = _ApiServers()
     state = _RunState()
@@ -430,7 +435,7 @@ def run_submission(cfg: SubmissionConfig) -> None:
         work = _worklist(manifest, cfg)
         print(
             f"[runner] {len(work)} trial(s) over {len(manifest)} task(s) across {lanes} "
-            f"lane(s), lane caps {({sim.value: cap for sim, cap in cfg.simulator_lanes.items()})}"
+            f"lane(s) on {cfg.gpus} GPU(s), lane caps {({sim.value: cap for sim, cap in cfg.simulator_lanes.items()})}"
         )
         pending = Worklist(work, lambda item: item.simulator, cfg.simulator_lanes)
 

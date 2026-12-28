@@ -9,7 +9,8 @@ sockets sit in a sibling directory that is never mounted into the submission,
 because that link carries raw observations and reward:
 
     <socket root>/gw/gateway.sock        bind-mounted into the submission
-    <socket root>/be/<sim>-<lane>.sock   the gateway's only
+    <socket root>/be/<sim>-<lane>.sock   the gateway's only (``<sim>-gpu<n>-<lane>``
+                                         for a backend on GPU n > 0)
 
 A backend starts when the gateway first asks for it (``be/<sim>-<lane>.sock.want``),
 so ``max_lanes`` is a cap rather than a count of processes. A ``remote`` simulator
@@ -531,10 +532,13 @@ class EvalRunner:
         self._leases.clear()
 
     def _remote_gpus(self) -> list[GpuKey]:
-        remotes = (
-            self._config.simulators[name].remote for name in self._config.remote_simulators()
+        return sorted(
+            {
+                _gpu_key(remote)
+                for name in self._config.remote_simulators()
+                for remote in self._config.simulators[name].remote
+            }
         )
-        return sorted({_gpu_key(remote) for remote in remotes if remote is not None})
 
     def _lose_lease(self, why: str) -> None:
         """From the lease's watcher thread: the run stops at its next check, about once
@@ -780,10 +784,13 @@ class EvalRunner:
         image = config.resolve(config.gateway_image)
         if not image.exists():
             raise SubsetFailed(f"gateway image missing: {image}")
-        # One backend process per lane: the factory inside one caches one simulator.
+        # One backend process per lane and GPU: the factory inside one caches one
+        # simulator.
         routes = [
-            f"{simulator}=unix:{CONTAINER_SOCKET_DIR}/be/{simulator}-{lane}.sock"
+            f"{simulator}{f':{gpu}' if gpu else ''}=unix:{CONTAINER_SOCKET_DIR}/be/"
+            f"{_backend_name(simulator, gpu, lane)}.sock"
             for simulator in simulators
+            for gpu in range(config.simulators[simulator].gpus)
             for lane in range(lanes[simulator])
         ]
         env = {
@@ -799,7 +806,7 @@ class EvalRunner:
             "CAPX_BACKENDS_ON_DEMAND": "1",
             "CAPX_BACKEND_START_TIMEOUT_S": str(config.limits.backend_startup_s),
         }
-        idle_stop = [s for s in simulators if config.simulators[s].remote is None]
+        idle_stop = [s for s in simulators if not config.simulators[s].remote]
         if config.limits.backend_idle_stop_s is not None and idle_stop:
             env["CAPX_BACKEND_IDLE_STOP_S"] = str(config.limits.backend_idle_stop_s)
             env["CAPX_BACKEND_IDLE_STOP_SIMS"] = ",".join(idle_stop)
@@ -1043,12 +1050,11 @@ class _Backends:
         self._layout = layout
         self._leases = leases
         self._backend_dir = layout.socket_root / "be"
-        self._remotes: dict[str, tuple[RemoteBackendConfig, str]] = {}
-        for simulator in simulators:
-            remote = config.simulators[simulator].remote
-            if remote is not None:
-                remote_dir = f"{remote.socket_dir}/{layout.socket_root.name}-gpu-{remote.gpu}"
-                self._remotes[simulator] = (remote, remote_dir)
+        self._remotes = {
+            simulator: config.simulators[simulator].remote
+            for simulator in simulators
+            if config.simulators[simulator].remote
+        }
         self._procs: list[_Proc] = []
         self._requested: set[str] = set()
         self._running: dict[str, list[_Proc]] = {}
@@ -1059,22 +1065,34 @@ class _Backends:
         cleans up only its own processes, not its replacement's."""
         # One thread per lane that may be asked for: each start can wait out the
         # startup limit, and the gateway's own wait begins as soon as it asks.
-        lanes = sum(config.simulators[simulator].max_lanes for simulator in simulators)
+        lanes = sum(
+            config.simulators[simulator].max_lanes * config.simulators[simulator].gpus
+            for simulator in simulators
+        )
         self._pool = ThreadPoolExecutor(max_workers=lanes, thread_name_prefix="backend")
 
     def _remote_dirs(self) -> set[tuple[str, str]]:
-        return {(remote.host, remote_dir) for remote, remote_dir in self._remotes.values()}
+        return {
+            (remote.host, self._remote_dir(remote))
+            for remotes in self._remotes.values()
+            for remote in remotes
+        }
+
+    def _remote_dir(self, remote: RemoteBackendConfig) -> str:
+        return f"{remote.socket_dir}/{self._layout.socket_root.name}-gpu-{remote.gpu}"
 
     def prepare_remote_hosts(self) -> None:
         """Before the job clock can start, so neither a socket path the kernel would
         refuse nor a killed worker's containers cost the team its time."""
         for simulator in self._remotes:
-            last_lane = self._config.simulators[simulator].max_lanes - 1
             try:
-                check_unix_path(self._remote_sock(simulator, last_lane))
+                for lane in range(self._config.simulators[simulator].max_lanes):
+                    check_unix_path(self._remote_sock(simulator, lane))
             except ValueError as exc:
                 raise SubsetFailed(f"{simulator} backends: {exc}") from None
-        for key in sorted({_gpu_key(remote) for remote, _ in self._remotes.values()}):
+        for key in sorted(
+            {_gpu_key(remote) for remotes in self._remotes.values() for remote in remotes}
+        ):
             _remove_leftovers(self._check_lease(key))
 
     def _check_lease(self, key: GpuKey) -> RemoteGpuLease:
@@ -1106,8 +1124,17 @@ class _Backends:
                     continue
                 self._requested.add(name)
                 generation = self._generation[name] = self._generation.get(name, 0) + 1
-            simulator, _, lane = name.rpartition("-")
-            self._pool.submit(self._start, simulator, int(lane), generation)
+            parsed = _BACKEND_NAME.fullmatch(name)
+            if parsed is None:
+                _logger.warning("ignoring a request for an unknown backend %s", name)
+                continue
+            self._pool.submit(
+                self._start,
+                parsed["simulator"],
+                int(parsed["gpu"] or 0),
+                int(parsed["lane"]),
+                generation,
+            )
         for name, (generation, procs) in dead.items():
             _logger.warning("the %s backend exited; it starts again when next needed", name)
             self._pool.submit(self._retire, name, procs, generation)
@@ -1160,14 +1187,14 @@ class _Backends:
             sock.with_name(sock.name + ".stop").unlink(missing_ok=True)
             self._requested.discard(name)
 
-    def _start(self, simulator: str, lane: int, generation: int) -> None:
-        name = f"{simulator}-{lane}"
+    def _start(self, simulator: str, gpu: int, lane: int, generation: int) -> None:
+        name = _backend_name(simulator, gpu, lane)
         mine: list[_Proc] = []
         try:
             if simulator in self._remotes:
                 self._start_remote(simulator, lane, mine)
             else:
-                backend = self._start_local(simulator, lane)
+                backend = self._start_local(simulator, gpu, lane)
                 self._add(name, backend, mine)
                 sock = self._backend_dir / f"{name}.sock"
                 startup_s = self._config.limits.backend_startup_s
@@ -1183,12 +1210,14 @@ class _Backends:
                     self._running[name] = others
             self._retire(name, mine, generation)
 
-    def _start_local(self, simulator: str, lane: int) -> _Proc:
-        image = self._config.simulators[simulator].image
+    def _start_local(self, simulator: str, gpu: int, lane: int) -> _Proc:
+        sim = self._config.simulators[simulator]
+        image = sim.image
         assert image is not None
+        name = _backend_name(simulator, gpu, lane)
         env = {
             "CAPX_SIMULATOR": simulator,
-            "CAPX_BACKEND_UNIX": f"{CONTAINER_SOCKET_DIR}/be/{simulator}-{lane}.sock",
+            "CAPX_BACKEND_UNIX": f"{CONTAINER_SOCKET_DIR}/be/{name}.sock",
             "CAPX_TASKPACK": f"taskpacks/{self._layout.taskpack.name}",
             # serve_env_backend.py defaults these to /cache, which only the remote
             # Docker backend mounts; in a local SIF the writable place is its own /tmp.
@@ -1196,8 +1225,13 @@ class _Backends:
             "TRITON_CACHE_DIR": "/tmp/triton",
             "CUDA_CACHE_PATH": "/tmp/cuda",
         }
+        if sim.gpus > 1:
+            # MuJoCo's EGL renderer picks its device by MUJOCO_EGL_DEVICE_ID, not by
+            # CUDA_VISIBLE_DEVICES, so both pin the backend to the GPU it was asked on.
+            env["CUDA_VISIBLE_DEVICES"] = str(gpu)
+            env["MUJOCO_EGL_DEVICE_ID"] = str(gpu)
         return self._layout.spawn_organizer(
-            f"env-{simulator}-{lane}",
+            f"env-{name}",
             self._config.resolve(image),
             "serve_env_backend.py",
             env,
@@ -1205,11 +1239,13 @@ class _Backends:
         )
 
     def _remote_sock(self, simulator: str, lane: int) -> str:
-        return f"{self._remotes[simulator][1]}/{simulator}-{lane}.sock"
+        remote = self._config.simulators[simulator].remote_for(lane)
+        return f"{self._remote_dir(remote)}/{simulator}-{lane}.sock"
 
     def _start_remote(self, simulator: str, lane: int, mine: list[_Proc]) -> None:
         """Start the backend in Docker on the remote host and forward its socket."""
-        remote, remote_dir = self._remotes[simulator]
+        remote = self._config.simulators[simulator].remote_for(lane)
+        remote_dir = self._remote_dir(remote)
         lease = self._check_lease(_gpu_key(remote))
         name = f"{simulator}-{lane}"
         remote_sock = self._remote_sock(simulator, lane)
@@ -1282,6 +1318,15 @@ class _Backends:
         _wait_until(
             local_sock.exists, forward, startup_s, 0.5, str(local_sock), self._closing.is_set
         )
+
+
+_BACKEND_NAME = re.compile(r"(?P<simulator>.+?)(?:-gpu(?P<gpu>[1-9][0-9]*))?-(?P<lane>[0-9]+)")
+
+
+def _backend_name(simulator: str, gpu: int, lane: int) -> str:
+    """A backend's socket and process name: GPU 0 keeps the name it had before
+    backends had a GPU, so a one-GPU run looks as it did."""
+    return f"{simulator}-{lane}" if gpu == 0 else f"{simulator}-gpu{gpu}-{lane}"
 
 
 def _write_env_file(path: Path, env: dict[str, str]) -> Path:
