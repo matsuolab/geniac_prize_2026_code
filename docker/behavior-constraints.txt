@@ -7,6 +7,8 @@ numpy==1.26.0
 opencv-python==4.11.0.86
 opencv-python-headless==4.11.0.86
 setuptools==80.10.2
+# Isaac Sim 5.1 (isaacsim-kernel) requires exactly this version; pip would take the latest.
+idna==3.10
 # Isaac Sim installs 23.0; the later packages must not move this past LeRobot's cap.
 packaging<26
 huggingface-hub<2
