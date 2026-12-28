@@ -97,6 +97,9 @@ def write_mp4(path: Path, frames: list[bytes], fps: float) -> None:
     import imageio_ffmpeg
     from PIL import Image
 
+    # See capx/utils/video_utils.py: a freeze here would stop every lane's gateway.
+    os.environ.setdefault("IMAGEIO_FFMPEG_NO_PREVENT_SIGINT", "1")
+
     first = np.asarray(Image.open(io.BytesIO(frames[0])).convert("RGB"))
     height, width = first.shape[0] // 2 * 2, first.shape[1] // 2 * 2
     writer = imageio_ffmpeg.write_frames(

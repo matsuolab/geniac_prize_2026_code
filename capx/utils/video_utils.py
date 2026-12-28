@@ -9,6 +9,10 @@ import imageio
 import numpy as np
 from PIL import Image
 
+# imageio-ffmpeg otherwise starts ffmpeg with a real fork(), which can freeze every
+# thread of a process that also runs JAX or BLAS. With this set, Python uses vfork().
+os.environ.setdefault("IMAGEIO_FFMPEG_NO_PREVENT_SIGINT", "1")
+
 
 def _encode_video_base64(frames: list[np.ndarray], fps: int = 30) -> str:
     """Encode a list of RGB frames as a base64-encoded MP4 video data URL.
